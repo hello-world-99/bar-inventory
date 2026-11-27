@@ -71,7 +71,7 @@ export function useDateTime() {
     try {
       return new Intl.DateTimeFormat(i18n.language, { ...opts, timeZone: s?.timezone }).format(new Date(iso));
     } catch {
-      return new Date(iso).toLocaleString();
+      return new Date(iso).toLocaleString("en");
     }
   };
 }

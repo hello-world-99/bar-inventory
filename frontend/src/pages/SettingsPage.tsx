@@ -5,6 +5,8 @@ import { Alert, Button, Card, Field, Input, PageHeader, Select } from "@/compone
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import type { AppSettings } from "@/lib/types";
+import { TimeInput } from "@/components/DateInputs";
+import { isTime } from "@/lib/dateInput";
 
 const TIMEZONES: string[] =
   typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["UTC", "Asia/Seoul", "Europe/Moscow"];
@@ -36,7 +38,7 @@ export function SettingsPage() {
   function submit(e: FormEvent) {
     e.preventDefault();
     setSaved(false);
-    if (!d) return;
+    if (!d || !isTime(d.business_day_starts_at)) return; // the field is outlined red
     const body: Record<string, unknown> = {
       venue_name: d.venue_name, timezone: d.timezone, business_day_starts_at: d.business_day_starts_at, blind_count: d.blind_count,
     };
@@ -76,7 +78,7 @@ export function SettingsPage() {
             </Select>
           </Field>
           <Field label={t("settings.businessDayStart")} hint={t("settings.businessDayHint")}>
-            <Input type="time" value={d.business_day_starts_at} onChange={(e) => setD({ ...d, business_day_starts_at: e.target.value })} required />
+            <TimeInput value={d.business_day_starts_at} onChange={(v) => setD({ ...d, business_day_starts_at: v })} required />
           </Field>
           <label className="flex items-start gap-3 sm:col-span-2">
             <input type="checkbox" className="mt-1 h-4 w-4" checked={d.blind_count} onChange={(e) => setD({ ...d, blind_count: e.target.checked })} />

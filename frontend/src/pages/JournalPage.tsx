@@ -3,13 +3,15 @@ import Big from "big.js";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProductPicker, useActiveLocations, useActiveProducts } from "@/components/pickers";
-import { Alert, Badge, Button, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
 import type { DocType, Movement, Page } from "@/lib/types";
 import { BalanceText } from "@/components/BalanceText";
 import { DocumentView } from "./documents/DocumentView";
+import { DateInput } from "@/components/DateInputs";
+import { isDate } from "@/lib/dateInput";
 
 const TYPES: DocType[] = ["receipt", "write_off", "transfer", "inventory_adjustment", "reversal"];
 const PAGE = 100;
@@ -41,8 +43,8 @@ export function JournalPage() {
 
   const params = new URLSearchParams({ limit: String(PAGE), offset: String(page * PAGE) });
   if (type) params.set("type", type);
-  if (from) params.set("date_from", from);
-  if (to) params.set("date_to", to);
+  if (isDate(from)) params.set("date_from", from); // a half-typed date is shown red and ignored
+  if (isDate(to)) params.set("date_to", to);
   if (product) params.set("product_id", String(product));
   if (location) params.set("location_id", location);
   const q = useQuery({ queryKey: ["journal", params.toString()], queryFn: () => api<Page<Movement>>(`/journal?${params}`) });
@@ -87,8 +89,8 @@ export function JournalPage() {
             </option>
           ))}
         </Select>
-        <Input type="date" value={from} onChange={(e) => reset(setFrom)(e.target.value)} aria-label={t("docs.dateFrom")} />
-        <Input type="date" value={to} onChange={(e) => reset(setTo)(e.target.value)} aria-label={t("docs.dateTo")} />
+        <DateInput value={from} onChange={reset(setFrom)} aria-label={t("docs.dateFrom")} />
+        <DateInput value={to} onChange={reset(setTo)} aria-label={t("docs.dateTo")} />
       </div>
       {q.error && (
         <div className="mb-4">

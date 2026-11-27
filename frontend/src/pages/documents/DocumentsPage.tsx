@@ -5,13 +5,15 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
 import { DataTable } from "@/components/DataTable";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, Input, PageHeader } from "@/components/ui";
+import { Alert, Badge, Button, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime } from "@/lib/format";
 import type { DocSummary, DocType, Page, Permission, StockDocument } from "@/lib/types";
 import { DocumentView } from "./DocumentView";
 import { ReceiptForm, TransferForm, WriteOffForm } from "./forms";
+import { DateInput } from "@/components/DateInputs";
+import { isDate } from "@/lib/dateInput";
 
 const CONFIG: Record<"receipt" | "write_off" | "transfer", { title: string; perm: Permission; newKey: string }> = {
   receipt: { title: "nav.receipts", perm: "post_receipt", newKey: "docs.newReceipt" },
@@ -29,7 +31,7 @@ export function DocumentsPage({ type }: { type: "receipt" | "write_off" | "trans
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const params = new URLSearchParams({ type, limit: "500", ...(from ? { date_from: from } : {}), ...(to ? { date_to: to } : {}) });
+  const params = new URLSearchParams({ type, limit: "500", ...(isDate(from) ? { date_from: from } : {}), ...(isDate(to) ? { date_to: to } : {}) });
   const docs = useQuery({ queryKey: ["documents", params.toString()], queryFn: () => api<Page<DocSummary>>(`/documents?${params}`) });
 
   const columns = useMemo<ColumnDef<DocSummary, unknown>[]>(() => {
@@ -65,11 +67,11 @@ export function DocumentsPage({ type }: { type: "receipt" | "write_off" | "trans
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="mb-1 block text-zinc-600">{t("docs.dateFrom")}</span>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <DateInput value={from} onChange={setFrom} />
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-zinc-600">{t("docs.dateTo")}</span>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <DateInput value={to} onChange={setTo} />
         </label>
       </div>
       {docs.error && (

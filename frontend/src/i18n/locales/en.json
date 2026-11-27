@@ -253,6 +253,8 @@
     "openReversal": "Open reversal",
     "posted": "posted",
     "errors": {
+      "date": "Enter the date as YYYY-MM-DD HH:mm (24-hour), or leave it empty for now.",
+      "dateFuture": "The date cannot be in the future.",
       "product": "Choose a product in every item.",
       "location": "Choose a location in every item.",
       "qty": "Enter a positive quantity in every item.",

@@ -13,6 +13,8 @@ import { useDateTime } from "@/lib/format";
 import type { SalesImport, SalesImportList, SalesImportSummary } from "@/lib/types";
 import { uuidv4 } from "@/lib/uuid";
 import { StatusBadge } from "./SalesReportPage";
+import { DateInput } from "@/components/DateInputs";
+import { isDate } from "@/lib/dateInput";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -72,19 +74,17 @@ function UploadCard({ defaultDate }: { defaultDate: string }) {
           <Input className="h-10" value={preparedBy} maxLength={100} onChange={(e) => setPreparedBy(e.target.value)} />
         </Field>
         <Field label={t("sales.salesDate")}>
-          <Input
-            className="h-10"
-            type="date"
+          <DateInput
             value={day}
-            onChange={(e) => {
-              setDay(e.target.value);
+            onChange={(v) => {
+              setDay(v);
               setId(uuidv4());
               up.reset();
             }}
             required
           />
         </Field>
-        <Button type="submit" className="h-10" disabled={!file || !day || up.isPending}>
+        <Button type="submit" className="h-10" disabled={!file || !isDate(day) || up.isPending}>
           <Upload className="h-4 w-4" /> {up.isPending ? t("common.loading") : t("sales.upload")}
         </Button>
       </form>

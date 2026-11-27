@@ -13,6 +13,8 @@ import { nowLocalIn, zonedLocalToIso } from "@/lib/tz";
 import { WRITE_OFF_REASONS, type Location, type Product, type StockDocument, type StockRow, type WriteOffReason } from "@/lib/types";
 import { toBase, type Unit } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
+import { DateTimeInput } from "@/components/DateInputs";
+import { isDateTime } from "@/lib/dateInput";
 
 interface Line {
   key: string;
@@ -61,7 +63,7 @@ function DocHeader({ date, setDate, comment, setComment, children }: { date: str
     <div className="grid gap-4 sm:grid-cols-2">
       {children}
       <Field label={`${t("docs.date")} (${tz})`} hint={t("docs.dateHint")}>
-        <Input type="datetime-local" value={date} max={nowLocalIn(tz)} onChange={(e) => setDate(e.target.value)} />
+        <DateTimeInput value={date} max={nowLocalIn(tz)} onChange={setDate} />
       </Field>
       <div className="sm:col-span-2">
         <Field label={t("docs.comment")}>
@@ -193,6 +195,13 @@ function validate(lines: Line[], needLocation: boolean, t: (k: string) => string
   return null;
 }
 
+/** Empty = now; otherwise a whole "YYYY-MM-DD HH:mm", not in the future of the installation's clock (reply 118). */
+function dateError(date: string, tz: string, t: (k: string) => string): string | null {
+  if (!date) return null;
+  if (!isDateTime(date)) return t("docs.errors.date");
+  return date > nowLocalIn(tz) ? t("docs.errors.dateFuture") : null;
+}
+
 /** The form's wall-clock value is in the installation's time zone, not the device's (reply 17, P2). */
 const isoOrUndefined = (local: string, tz: string) => (local ? zonedLocalToIso(local, tz) : undefined);
 
@@ -226,7 +235,7 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
 
 
   function send(confirm = false) {
-    const err = validate(lines, true, t);
+    const err = dateError(date, tz, t) ?? validate(lines, true, t);
     setLocalErr(err);
     if (err) return;
     m.mutate({
@@ -277,7 +286,7 @@ export function WriteOffForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   const tz = useTimeZone();
 
   function send(override = false) {
-    const err = !reason ? t("docs.errors.reason") : validate(lines, true, t);
+    const err = dateError(date, tz, t) ?? (!reason ? t("docs.errors.reason") : validate(lines, true, t));
     setLocalErr(err);
     if (err) return;
     m.mutate({
@@ -334,7 +343,7 @@ export function TransferForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   const tz = useTimeZone();
 
   function send(override = false) {
-    const err = !from || !to ? t("docs.errors.fromTo") : validate(lines, false, t);
+    const err = dateError(date, tz, t) ?? (!from || !to ? t("docs.errors.fromTo") : validate(lines, false, t));
     setLocalErr(err);
     if (err) return;
     m.mutate({
