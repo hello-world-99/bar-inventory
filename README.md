@@ -23,7 +23,7 @@ cd bar-inventory
 1. **Start.** The first run creates `.env` with random secrets, builds and starts the app, and prints the first password for the user **`admin`**. On Windows it starts Docker Desktop if needed and opens the browser.
 2. **Open** http://localhost:8080 and sign in as `admin` with that password.
 3. **Change the password**: *Change password* at the bottom of the left menu. Then delete the value after `INITIAL_ADMIN_PASSWORD=` in `.env` (the start script keeps reminding you until you do).
-4. **Set up:** staff accounts on the *Users* page; products and storage places in the catalog. The kitchen products and POS norms of the owner's bar come with the database. Staff can post receipts, transfers, counts and POS days; manual write-offs (the *Write-offs* page), reversals, the catalog and users are for administrators.
+4. **Set up:** staff accounts on the *Users* page; products and storage places in the catalog. The kitchen products and POS norms of the owner's bar come with the database. Roles: **staff** post receipts, transfers, counts and POS days; a **manager** can also do manual write-offs (the *Write-offs* page), reversals, the catalog and POS norms, and complete counts; an **administrator** can do everything, including users and settings.
 
 Port 8080 is taken? Set `HTTP_PORT=` in `.env` before the first start (or later, then start again).
 

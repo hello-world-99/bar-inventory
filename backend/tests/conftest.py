@@ -120,6 +120,16 @@ def staff(db: Session) -> User:
 
 
 @pytest.fixture
+def manager(db: Session) -> User:
+    return make_user(db, "manager", Role.manager)
+
+
+@pytest.fixture
+def manager_h(client: TestClient, manager: User) -> dict[str, str]:
+    return auth_headers(client, "manager")
+
+
+@pytest.fixture
 def admin_h(client: TestClient, admin: User) -> dict[str, str]:
     return auth_headers(client, "admin")
 

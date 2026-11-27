@@ -146,6 +146,30 @@ def test_inventory_line_count_fields_all_or_nothing(db, seed):
     _fails(db, "INSERT INTO inventory_lines (inventory_id, product_id, expected_at_start_base, counted_base) VALUES (1, 1, 0, 5)")
 
 
+def test_manager_role_migration_keeps_existing_users(engine):
+    """0010 adds 'manager' to user_role with an admin already there; its downgrade turns managers into staff."""
+    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
+    try:
+        command.downgrade(cfg, "0009")
+        with engine.begin() as c:
+            c.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('boss', 'x', 'admin')"))
+            manager_values = c.execute(text("SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid "
+                                         "WHERE t.typname = 'user_role' AND e.enumlabel = 'manager'")).scalar()
+            assert manager_values == 0
+        command.upgrade(cfg, "head")
+        with engine.begin() as c:
+            assert c.scalar(text("SELECT role::text FROM users WHERE username = 'boss'")) == "admin"
+            c.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('mia', 'x', 'manager')"))
+        command.downgrade(cfg, "0009")
+        with engine.begin() as c:
+            assert c.scalar(text("SELECT role::text FROM users WHERE username = 'mia'")) == "staff"
+            assert c.scalar(text("SELECT role::text FROM users WHERE username = 'boss'")) == "admin"
+    finally:
+        command.upgrade(cfg, "head")
+
+
 def test_migrations_downgrade_and_upgrade_roundtrip(engine):
     cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))

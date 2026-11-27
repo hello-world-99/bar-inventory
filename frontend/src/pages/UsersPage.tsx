@@ -59,6 +59,7 @@ function UserForm({ initial, onDone }: { initial?: User; onDone: () => void }) {
         <Field label={t("users.role")}>
           <Select value={d.role} disabled={self} onChange={(e) => setD({ ...d, role: e.target.value as Role })}>
             <option value="staff">{t("role.staff")}</option>
+            <option value="manager">{t("role.manager")}</option>
             <option value="admin">{t("role.admin")}</option>
           </Select>
         </Field>

@@ -135,6 +135,15 @@ def test_manual_write_off_is_admin_only(client, admin_h, staff_h, world):
     assert "manual_write_off" in client.get(f"{P}/auth/me", headers=admin_h).json()["permissions"]
 
 
+def test_manager_writes_off_and_reverses(client, admin_h, manager_h, world):
+    """Owner, reply 110: managers see the Write-offs page too and may reverse documents."""
+    receipt(client, admin_h, world, qty="3")
+    r = write_off(client, manager_h, world, "1")
+    assert r.status_code == 201, r.text
+    rev = client.post(f"{P}/documents/{r.json()['id']}/reverse", json={"id": str(uuid.uuid4())}, headers=manager_h)
+    assert rev.status_code == 201, rev.text
+
+
 def test_write_off_partial_bottle_in_ml(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="1")
     r = write_off(client, admin_h, world, "50", line={"qty_unit": "ml"}, reason="staff_use", comment="tasting")

@@ -211,7 +211,7 @@ def test_upload_by_staff_and_raw_body_limits(client, staff_h, kitchen):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "future_date"
 
 
-def test_not_kitchen_and_norm_editing(client, admin_h, staff_h, kitchen):
+def test_not_kitchen_and_norm_editing(client, admin_h, staff_h, manager_h, kitchen):
     rep = upload(client, admin_h).json()
     drinks = [x["pos_item_id"] for x in rep["unmapped"] if x["code"] != "001877"]
     assert client.post(f"{P}/pos-items/not-kitchen", json={"ids": drinks}, headers=staff_h).status_code == 403
@@ -223,7 +223,7 @@ def test_not_kitchen_and_norm_editing(client, admin_h, staff_h, kitchen):
     burger = {"components": [{"product_id": kitchen["KIT-FRIES"], "qty": "175", "qty_unit": "g"},
                              {"product_id": kitchen["KIT-BURGER-MEAT"], "qty": "1", "qty_unit": "pack"}, {"product_id": kitchen["KIT-BURGER-BUN"], "qty": "1"}]}
     assert client.put(f"{P}/pos-items/{jager}", json=burger, headers=staff_h).status_code == 403
-    r = client.put(f"{P}/pos-items/{jager}", json=burger, headers=admin_h)
+    r = client.put(f"{P}/pos-items/{jager}", json=burger, headers=manager_h)  # managers edit norms (reply 110)
     assert r.status_code == 200, r.text
     assert {c["product_sku"]: Decimal(c["qty_base"]) for c in r.json()["components"]} == {"KIT-FRIES": 175, "KIT-BURGER-MEAT": 200, "KIT-BURGER-BUN": 1}
     # 23 Jagerbombs "as burgers": the draft follows the current norms

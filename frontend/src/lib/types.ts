@@ -1,6 +1,6 @@
 import type { UnitInfo } from "./units";
 
-export type Role = "admin" | "staff";
+export type Role = "admin" | "manager" | "staff";
 
 export type Permission =
   | "view"

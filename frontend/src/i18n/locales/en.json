@@ -66,6 +66,7 @@
   },
   "role": {
     "admin": "Administrator",
+    "manager": "Manager",
     "staff": "Staff"
   },
   "dashboard": {

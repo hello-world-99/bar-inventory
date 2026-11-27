@@ -199,20 +199,22 @@ Money is rounded only for display (section 10).
 
 ## 6. Permissions (`backend/app/core/permissions.py`, single place)
 
-| Action | admin | staff |
-|---|---|---|
-| Dashboard, stock, catalog (view), journal, POS reports (view) | ✔ | ✔ |
-| Catalog, categories, locations, **POS norms**: create / edit / deactivate | ✔ | — |
-| Receipt: create and post | ✔ | ✔ |
-| Manual write-off (Write-offs page: spoilage, breakage, staff meal…; reason required; `manual_write_off`) | ✔ | — (owner, reply 109) |
-| Transfer | ✔ | ✔ (no negative stock) |
-| Reverse a document | ✔ | — |
-| **POS report: upload, write off (`post_write_off`), correct quantities before writing off, sign a draft** | ✔ | ✔ |
-| **POS report: change prices, correct or void a written-off day, sign a closed report** | ✔ | — |
-| Count: start, enter quantities | ✔ | ✔ (expected hidden if `blind_count`) |
-| Posting backdated before a count | ✔ (`confirm_backdate`) | — |
-| Count: see discrepancies, complete, cancel | ✔ | — |
-| Users, settings (currency, rate) | ✔ | — |
+| Action | admin | manager | staff |
+|---|---|---|---|
+| Dashboard, stock, catalog (view), journal, POS reports (view) | ✔ | ✔ | ✔ |
+| Catalog, categories, locations, **POS norms**: create / edit / deactivate | ✔ | ✔ | — |
+| Receipt: create and post | ✔ | ✔ | ✔ |
+| Manual write-off (Write-offs page: spoilage, breakage, staff meal…; reason required; `manual_write_off`) | ✔ | ✔ | — (owner, replies 109–110) |
+| Transfer | ✔ | ✔ | ✔ (no negative stock) |
+| Reverse a document | ✔ | ✔ | — |
+| **POS report: upload, write off (`post_write_off`), correct quantities before writing off, sign a draft** | ✔ | ✔ | ✔ |
+| **POS report: change prices, correct or void a written-off day, sign a closed report** | ✔ | ✔ | — |
+| Count: start, enter quantities | ✔ | ✔ | ✔ (expected hidden if `blind_count`) |
+| Posting backdated before a count | ✔ (`confirm_backdate`) | ✔ (`confirm_backdate`) | — |
+| Count: see discrepancies, complete, cancel | ✔ | ✔ | — |
+| Users, settings (currency, rate), stock reconciliation | ✔ | — | — |
+
+**manager** (owner, reply 110) = everything an admin can do except users and settings. A manager is not an admin: the last-admin protection below counts only admins, and without `manage_users` a manager cannot give anyone (or themselves) a role.
 
 Administrators are protected: you cannot deactivate or demote yourself or the last active admin (409).
 

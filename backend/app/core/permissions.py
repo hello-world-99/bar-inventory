@@ -10,7 +10,7 @@ class Perm(str, enum.Enum):
     manage_catalog = "manage_catalog"  # products, categories, locations
     post_receipt = "post_receipt"
     post_write_off = "post_write_off"  # POS sales write-off (daily report)
-    manual_write_off = "manual_write_off"  # Write-offs page: spoilage, breakage, staff meal... (owner: admin only)
+    manual_write_off = "manual_write_off"  # Write-offs page: spoilage, breakage, staff meal... (owner: admin and manager)
     post_transfer = "post_transfer"
     backdate = "backdate"  # post a document dated before the last completed inventory
     reverse_document = "reverse_document"
@@ -22,6 +22,8 @@ class Perm(str, enum.Enum):
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
     Role.admin: frozenset(Perm),
+    # owner, reply 110: "almost an admin" - not users, not settings
+    Role.manager: frozenset(Perm) - {Perm.manage_users, Perm.manage_settings},
     Role.staff: frozenset(
         {
             Perm.view,

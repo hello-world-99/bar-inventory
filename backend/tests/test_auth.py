@@ -53,6 +53,30 @@ def test_staff_cannot_manage_users_or_settings(client, staff_h):
     assert client.get("/api/v1/settings", headers=staff_h).status_code == 200
 
 
+def test_manager_is_almost_an_admin_but_not_users_or_settings(client, db, admin, manager, manager_h):
+    """Owner, reply 110: a manager can do everything except users and settings, and cannot make anyone an admin."""
+    me = client.get("/api/v1/auth/me", headers=manager_h).json()
+    assert me["role"] == "manager"
+    assert {"manual_write_off", "reverse_document", "manage_catalog", "backdate", "inventory_review"} <= set(me["permissions"])
+    assert not {"manage_users", "manage_settings"} & set(me["permissions"])
+    assert client.get("/api/v1/users", headers=manager_h).status_code == 403
+    assert client.post("/api/v1/users", json={"username": "eve", "password": "password123", "role": "admin"}, headers=manager_h).status_code == 403
+    assert client.patch(f"/api/v1/users/{manager.id}", json={"role": "admin"}, headers=manager_h).status_code == 403
+    assert client.patch("/api/v1/settings", json={"currency": "KRW"}, headers=manager_h).status_code == 403
+    assert client.get("/api/v1/settings", headers=manager_h).status_code == 200
+    db.refresh(manager)
+    assert manager.role == Role.manager
+
+
+def test_a_manager_does_not_count_as_the_last_admin(client, db, admin, admin_h, manager):
+    assert client.patch(f"/api/v1/users/{admin.id}", json={"role": "manager"}, headers=admin_h).status_code == 409
+    other = make_user(db, "admin2", Role.admin)
+    other_h = auth_headers(client, "admin2")
+    # an admin may make a staff member a manager and back
+    assert client.patch(f"/api/v1/users/{manager.id}", json={"role": "staff"}, headers=other_h).status_code == 200
+    assert client.patch(f"/api/v1/users/{manager.id}", json={"role": "manager"}, headers=other_h).status_code == 200
+
+
 def test_admin_creates_user_and_deactivation_revokes_tokens(client, admin_h):
     r = client.post(
         "/api/v1/users",

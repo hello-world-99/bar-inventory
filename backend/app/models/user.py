@@ -9,6 +9,7 @@ from app.db import Base
 
 class Role(str, enum.Enum):
     admin = "admin"
+    manager = "manager"  # everything except users and settings (owner, reply 110)
     staff = "staff"
 
 
