@@ -159,7 +159,7 @@ def create_receipt(body: ReceiptIn, response: Response, db: DbSession, user: Ann
 
 
 @router.post("/write-offs", response_model=DocOut, status_code=201)
-def create_write_off(body: WriteOffIn, response: Response, db: DbSession, user: Annotated[User, Depends(require(Perm.post_write_off))]) -> DocOut:
+def create_write_off(body: WriteOffIn, response: Response, db: DbSession, user: Annotated[User, Depends(require(Perm.manual_write_off))]) -> DocOut:
     if body.reason == WriteOffReason.sales:
         raise HTTPException(422, {"code": "reserved_reason", "message": "Sales are written off through a POS sales import"})
     return _create(db, response, user, "write_off", body, body.id, lambda h: posting.post_write_off(db, user, body, h))

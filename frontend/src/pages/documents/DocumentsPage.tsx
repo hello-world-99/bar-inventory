@@ -15,7 +15,7 @@ import { ReceiptForm, TransferForm, WriteOffForm } from "./forms";
 
 const CONFIG: Record<"receipt" | "write_off" | "transfer", { title: string; perm: Permission; newKey: string }> = {
   receipt: { title: "nav.receipts", perm: "post_receipt", newKey: "docs.newReceipt" },
-  write_off: { title: "nav.writeOffs", perm: "post_write_off", newKey: "docs.newWriteOff" },
+  write_off: { title: "nav.writeOffs", perm: "manual_write_off", newKey: "docs.newWriteOff" },
   transfer: { title: "nav.transfers", perm: "post_transfer", newKey: "docs.newTransfer" },
 };
 

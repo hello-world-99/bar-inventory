@@ -148,7 +148,7 @@ def test_case_a_write_off_after_count(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="5")
     inv = start(client, staff_h, world)
     count(client, staff_h, inv, world["vodka"], [(5, "bottle")])
-    write_off(client, staff_h, world, "1")  # after the count: shelf now has 4
+    write_off(client, admin_h, world, "1")  # after the count: shelf now has 4
     complete(client, admin_h, inv)
     assert balance(db, world["vodka"], world["main"]) == 4 * 700
 
@@ -156,7 +156,7 @@ def test_case_a_write_off_after_count(client, db, admin_h, staff_h, world):
 def test_case_b_write_off_before_count(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="5")
     inv = start(client, staff_h, world)
-    write_off(client, staff_h, world, "1")
+    write_off(client, admin_h, world, "1")
     count(client, staff_h, inv, world["vodka"], [(4, "bottle")])
     complete(client, admin_h, inv)
     assert balance(db, world["vodka"], world["main"]) == 4 * 700
@@ -170,7 +170,7 @@ def test_offline_count_uploaded_later_with_skewed_clock(client, db, admin_h, sta
     skew = timedelta(minutes=10)
     counted_device = datetime.now(UTC) - skew  # device clock shows 10 min less
     time.sleep(1.2)
-    write_off(client, staff_h, world, "1")  # physically after the count
+    write_off(client, admin_h, world, "1")  # physically after the count
     sent_device = datetime.now(UTC) - skew
     r = count(client, staff_h, inv, world["vodka"], [(5, "bottle")], counted_at=counted_device.isoformat(), sent_at=sent_device.isoformat())
     assert r.status_code == 200
@@ -214,7 +214,7 @@ def test_after_completion_absorbed_documents_are_protected(client, admin_h, staf
     r = client.post(f"{P}/documents/{doc['id']}/reverse", json={"id": str(uuid.uuid4())}, headers=admin_h)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "counted_after"
     # a document dated before the count -> backdate rules
-    r = write_off(client, staff_h, world, "1", doc_date=old)
+    r = receipt(client, staff_h, world, qty="1", doc_date=old)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "backdate_forbidden"
 
 

@@ -30,7 +30,7 @@ def _parallel(n, fn):
 def test_two_write_offs_of_the_last_bottle(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="1")
     body = lambda: {"id": str(uuid.uuid4()), "reason": "breakage", "lines": [{"product_id": world["vodka"], "location_id": world["main"], "qty": "1"}]}  # noqa: E731
-    codes = sorted(r.status_code for r in _parallel(2, lambda c, i: c.post(f"{P}/write-offs", json=body(), headers=staff_h)))
+    codes = sorted(r.status_code for r in _parallel(2, lambda c, i: c.post(f"{P}/write-offs", json=body(), headers=admin_h)))
     assert codes == [201, 422]
     assert balance(db, world["vodka"], world["main"]) == 0
     assert_journal_consistent(db)
@@ -39,7 +39,7 @@ def test_two_write_offs_of_the_last_bottle(client, db, admin_h, staff_h, world):
 def test_many_parallel_write_offs_never_overdraw(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="5")
     body = lambda: {"id": str(uuid.uuid4()), "reason": "other", "lines": [{"product_id": world["vodka"], "location_id": world["main"], "qty": "1"}]}  # noqa: E731
-    codes = [r.status_code for r in _parallel(8, lambda c, i: c.post(f"{P}/write-offs", json=body(), headers=staff_h))]
+    codes = [r.status_code for r in _parallel(8, lambda c, i: c.post(f"{P}/write-offs", json=body(), headers=admin_h))]
     assert codes.count(201) == 5 and codes.count(422) == 3
     assert balance(db, world["vodka"], world["main"]) == 0
     assert_journal_consistent(db)

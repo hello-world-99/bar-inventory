@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/auth/AuthContext";
 import { Alert, Badge, Card, cn, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -14,6 +15,7 @@ import { statusTone } from "./inventory/InventoryListPage";
 /** Requirements 2.1: positions, stock value, current stock, low stock, recent receipts and write-offs, recent counts. */
 export function DashboardPage() {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const qty = useQty();
   const dt = useDateTime();
   const [openDoc, setOpenDoc] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export function DashboardPage() {
               <DocList docs={d.recent_receipts} onOpen={setOpenDoc} detail={(x) => x.supplier || x.invoice_no || x.comment} />
             </Section>
 
-            <Section title={t("dashboard.recentWriteOffs")} link={{ to: "/write-offs", label: t("dashboard.openAll") }}>
+            <Section title={t("dashboard.recentWriteOffs")} link={can("manual_write_off") ? { to: "/write-offs", label: t("dashboard.openAll") } : undefined}>
               <DocList docs={d.recent_write_offs} onOpen={setOpenDoc} detail={(x) => (x.reason ? t(`reasons.${x.reason}`) : x.comment)} />
             </Section>
           </div>

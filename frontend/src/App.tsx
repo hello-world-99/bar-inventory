@@ -47,7 +47,14 @@ export function App() {
         <Route index element={<DashboardPage />} />
         <Route path="stock" element={<StockPage />} />
         <Route path="receipts" element={<DocumentsPage key="receipt" type="receipt" />} />
-        <Route path="write-offs" element={<DocumentsPage key="write_off" type="write_off" />} />
+        <Route
+          path="write-offs"
+          element={
+            <RequirePerm perm="manual_write_off">
+              <DocumentsPage key="write_off" type="write_off" />
+            </RequirePerm>
+          }
+        />
         <Route path="transfers" element={<DocumentsPage key="transfer" type="transfer" />} />
         <Route path="inventory" element={<InventoryListPage />} />
         <Route path="inventory/:id" element={<InventoryCountPage />} />

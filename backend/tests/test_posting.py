@@ -124,9 +124,20 @@ def test_inactive_product_or_location_rejected(client, admin_h, world):
 
 
 # ----------------------------------------------------------------- write-offs
+def test_manual_write_off_is_admin_only(client, admin_h, staff_h, world):
+    """Owner, reply 109: the Write-offs page is for admins; staff still write off POS sales (post_write_off)."""
+    receipt(client, admin_h, world, qty="3")
+    r = write_off(client, staff_h, world, "1")
+    assert r.status_code == 403
+    assert write_off(client, admin_h, world, "1").status_code == 201
+    perms = client.get(f"{P}/auth/me", headers=staff_h).json()["permissions"]
+    assert "manual_write_off" not in perms and "post_write_off" in perms
+    assert "manual_write_off" in client.get(f"{P}/auth/me", headers=admin_h).json()["permissions"]
+
+
 def test_write_off_partial_bottle_in_ml(client, db, admin_h, staff_h, world):
     receipt(client, admin_h, world, qty="1")
-    r = write_off(client, staff_h, world, "50", line={"qty_unit": "ml"}, reason="staff_use", comment="tasting")
+    r = write_off(client, admin_h, world, "50", line={"qty_unit": "ml"}, reason="staff_use", comment="tasting")
     assert r.status_code == 201, r.text
     assert r.json()["reason"] == "staff_use"
     assert balance(db, world["vodka"], world["main"]) == 650
@@ -138,18 +149,18 @@ def test_write_off_requires_reason(client, admin_h, world):
     assert client.post(f"{P}/write-offs", json=body, headers=admin_h).status_code == 422
 
 
-def test_stock_never_goes_negative(client, db, admin_h, staff_h, world):
-    """Owner (reply 96): no negative balance for anyone, the old override flag is ignored."""
+def test_stock_never_goes_negative(client, db, admin_h, world):
+    """Owner (reply 96): no negative balance, not even for an admin; the old override flag is ignored.
+    Manual write-offs are admin-only (reply 109)."""
     receipt(client, admin_h, world, qty="1")
-    for h in (staff_h, admin_h):
-        for flag in (False, True):
-            r = write_off(client, h, world, "2", allow_negative=flag)
-            assert r.status_code == 422, r.text
-            d = r.json()["detail"]
-            assert d["code"] == "insufficient_stock" and d["can_override"] is False
-            assert "Vodka" in d["message"] and "700 ml in stock" in d["message"] and "1400 ml needed" in d["message"]
-            assert d["items"][0]["available"] == "700.000" and d["items"][0]["requested"] == "1400.000"
-    assert write_off(client, staff_h, world, "1").status_code == 201  # down to exactly zero is fine
+    for flag in (False, True):
+        r = write_off(client, admin_h, world, "2", allow_negative=flag)
+        assert r.status_code == 422, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "insufficient_stock" and d["can_override"] is False
+        assert "Vodka" in d["message"] and "700 ml in stock" in d["message"] and "1400 ml needed" in d["message"]
+        assert d["items"][0]["available"] == "700.000" and d["items"][0]["requested"] == "1400.000"
+    assert write_off(client, admin_h, world, "1").status_code == 201  # down to exactly zero is fine
     assert balance(db, world["vodka"], world["main"]) == 0
     assert db.execute(text("SELECT count(*) FROM stock_balances WHERE qty_base < 0")).scalar() == 0
     assert_journal_consistent(db)
@@ -270,7 +281,7 @@ def test_document_dated_after_the_count_is_not_a_backdate(client, db, admin, adm
     complete_inventory(db, admin.id, world["main"], world["vodka"], at=yesterday)
     receipt(client, admin_h, world, qty="2")
     this_morning = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    assert write_off(client, staff_h, world, "1", doc_date=this_morning).status_code == 201
+    assert write_off(client, admin_h, world, "1", doc_date=this_morning).status_code == 201
 
 
 def test_date_bounds(client, admin_h, world):

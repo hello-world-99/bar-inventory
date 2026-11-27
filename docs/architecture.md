@@ -204,10 +204,10 @@ Money is rounded only for display (section 10).
 | Dashboard, stock, catalog (view), journal, POS reports (view) | ✔ | ✔ |
 | Catalog, categories, locations, **POS norms**: create / edit / deactivate | ✔ | — |
 | Receipt: create and post | ✔ | ✔ |
-| Write-off: create and post (reason required) | ✔ | ✔ posted immediately (owner, reply 21), no negative stock |
+| Manual write-off (Write-offs page: spoilage, breakage, staff meal…; reason required; `manual_write_off`) | ✔ | — (owner, reply 109) |
 | Transfer | ✔ | ✔ (no negative stock) |
 | Reverse a document | ✔ | — |
-| **POS report: upload, write off, correct quantities before writing off, sign a draft** | ✔ | ✔ |
+| **POS report: upload, write off (`post_write_off`), correct quantities before writing off, sign a draft** | ✔ | ✔ |
 | **POS report: change prices, correct or void a written-off day, sign a closed report** | ✔ | — |
 | Count: start, enter quantities | ✔ | ✔ (expected hidden if `blind_count`) |
 | Posting backdated before a count | ✔ (`confirm_backdate`) | — |

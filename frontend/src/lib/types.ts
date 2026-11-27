@@ -7,6 +7,7 @@ export type Permission =
   | "manage_catalog"
   | "post_receipt"
   | "post_write_off"
+  | "manual_write_off"
   | "post_transfer"
   | "backdate"
   | "reverse_document"
