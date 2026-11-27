@@ -462,6 +462,9 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
     old = _written_off(db, imp)
     target = dict(old)  # what the new write-off holds: as before, except the corrected products
     priced = any(x.unit_price is not None for x in body.lines)
+    # staff may correct quantities of a written-off day (reply 112), prices stay with admin/manager as in post()
+    if priced and not has_perm(user.role, Perm.manage_catalog):
+        raise error(403, "Only an administrator can change the cost of a write-off", "price_not_allowed")
     rate = posting.usd_rate(db) if body.price_currency == "USD" and priced else None
     price_in: dict[int, Decimal] = {}
     for x in body.lines:

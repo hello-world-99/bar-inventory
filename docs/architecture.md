@@ -180,7 +180,7 @@ Money is rounded only for display (section 10).
 - **Expected quantity at the moment of counting** is computed from event dates, not entry dates: `expected_at_count_base = Σ delta_base of the pair with doc_date ≤ counted_at`.
   - It is shown when the line is entered.
   - It is computed again on completion under the balance locks.
-- **Blind count:** `settings.blind_count` hides expected values from staff. It is a hint for honesty, not security.
+- **Blind count:** `settings.blind_count` hides expected values from a role without `inventory_review`. It is a hint for honesty, not security. Since reply 112 every role (staff too) has `inventory_review`, so the setting currently has no effect; it is kept for a future role.
 - **Completion** (admin), one transaction:
   1. count row `FOR UPDATE`;
   2. products `FOR SHARE`;
@@ -206,15 +206,16 @@ Money is rounded only for display (section 10).
 | Receipt: create and post | ✔ | ✔ | ✔ |
 | Manual write-off (Write-offs page: spoilage, breakage, staff meal…; reason required; `manual_write_off`) | ✔ | ✔ | — (owner, replies 109–110) |
 | Transfer | ✔ | ✔ | ✔ (no negative stock) |
-| Reverse a document | ✔ | ✔ | — |
+| Reverse a document | ✔ | ✔ | ✔ (owner, reply 112) |
 | **POS report: upload, write off (`post_write_off`), correct quantities before writing off, sign a draft** | ✔ | ✔ | ✔ |
-| **POS report: change prices, correct or void a written-off day, sign a closed report** | ✔ | ✔ | — |
-| Count: start, enter quantities | ✔ | ✔ | ✔ (expected hidden if `blind_count`) |
+| **POS report: correct quantities or void a written-off day, sign a closed report** | ✔ | ✔ | ✔ (owner, reply 112) |
+| POS report: change prices | ✔ | ✔ | — |
+| Count: start, enter quantities | ✔ | ✔ | ✔ |
 | Posting backdated before a count | ✔ (`confirm_backdate`) | ✔ (`confirm_backdate`) | — |
-| Count: see discrepancies, complete, cancel | ✔ | ✔ | — |
+| Count: see discrepancies, complete, cancel | ✔ | ✔ | ✔ (owner, reply 112) |
 | Users, settings (currency, rate), stock reconciliation | ✔ | — | — |
 
-**manager** (owner, reply 110) = everything an admin can do except users and settings. A manager is not an admin: the last-admin protection below counts only admins, and without `manage_users` a manager cannot give anyone (or themselves) a role.
+**manager** (owner, reply 110) = everything an admin can do except users and settings. Staff (reply 112) lack only manual write-offs, the catalog and POS norms (prices too), backdating, users and settings. A reversal carries the original's date, but it never needs `backdate`: a document a completed count absorbed cannot be reversed by anyone (409 `counted_after`), and a POS correction after a count is compensated at the count, so no counted quantity changes. A manager is not an admin: the last-admin protection below counts only admins, and without `manage_users` a manager cannot give anyone (or themselves) a role.
 
 Administrators are protected: you cannot deactivate or demote yourself or the last active admin (409).
 

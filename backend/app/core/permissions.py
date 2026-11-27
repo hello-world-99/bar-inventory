@@ -31,6 +31,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
             Perm.post_write_off,
             Perm.post_transfer,
             Perm.inventory_count,
+            Perm.inventory_review,  # owner, reply 112: staff see discrepancies, complete and cancel counts
+            Perm.reverse_document,  # owner, reply 112: reversals and corrections of written-off POS days
         }
     ),
 }

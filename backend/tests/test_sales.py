@@ -318,8 +318,7 @@ def test_void_reverses_and_frees_the_day(client, db, admin_h, staff_h, kitchen):
     stock_up(client, admin_h, kitchen, FULL_STOCK)
     rep = upload(client, staff_h).json()
     post(client, staff_h, rep, kitchen["loc"], acknowledge_unmapped=True)
-    assert client.post(f"{P}/sales-imports/{rep['id']}/void", json={"reversal_id": str(uuid.uuid4())}, headers=staff_h).status_code == 403
-    r = client.post(f"{P}/sales-imports/{rep['id']}/void", json={"reversal_id": str(uuid.uuid4())}, headers=admin_h)
+    r = client.post(f"{P}/sales-imports/{rep['id']}/void", json={"reversal_id": str(uuid.uuid4())}, headers=staff_h)  # reply 112
     assert r.status_code == 200 and r.json()["status"] == "voided"
     assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == 10000
     assert upload(client, staff_h).status_code == 201  # the day can be imported again
@@ -396,6 +395,28 @@ def test_void_after_the_day_was_counted_keeps_the_count(client, db, admin, admin
     assert r.status_code == 200 and r.json()["status"] == "voided"
     assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == 7975  # counted: stays
     assert balance(db, kitchen["KIT-WINGS"], kitchen["loc"]) == FULL_STOCK["KIT-WINGS"]  # not counted: back
+    assert_counts_hold(db)
+    assert_journal_consistent(db)
+
+
+def test_staff_correct_and_void_a_counted_day(client, db, admin_h, staff_h, kitchen):
+    """Reply 112: staff correct (quantities) and void a written-off day; after a count the compensation keeps the
+    counted stock as counted, so this is not a backdate and needs no backdate permission."""
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    rep = upload(client, staff_h).json()
+    post(client, staff_h, rep, kitchen["loc"], acknowledge_unmapped=True)
+    inv = start(client, staff_h, {"main": kitchen["loc"]}, "main")
+    count(client, staff_h, inv, kitchen["KIT-FRIES"], [(7975, "g")])
+    assert complete(client, staff_h, inv).status_code == 200
+    body = {"document_id": str(uuid.uuid4()), "reversal_id": str(uuid.uuid4()),
+            "lines": [{"product_id": kitchen["KIT-FRIES"], "qty_base": "1800"}]}
+    r = client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=staff_h)
+    assert r.status_code == 200, r.text
+    assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == 7975  # counted: stays
+    r = client.post(f"{P}/sales-imports/{rep['id']}/void", json={"reversal_id": str(uuid.uuid4())}, headers=staff_h)
+    assert r.status_code == 200 and r.json()["status"] == "voided"
+    assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == 7975
+    assert balance(db, kitchen["KIT-WINGS"], kitchen["loc"]) == FULL_STOCK["KIT-WINGS"]
     assert_counts_hold(db)
     assert_journal_consistent(db)
 
@@ -529,7 +550,8 @@ def test_a_written_off_report_can_be_edited_in_place(client, db, admin_h, staff_
     first_doc = done["write_off_id"]
     body = {"document_id": str(uuid.uuid4()), "reversal_id": str(uuid.uuid4()),
             "lines": [{"product_id": kitchen["KIT-FRIES"], "qty_base": "1800", "unit_price": "6000"}, {"product_id": kitchen["KIT-FISH"], "qty_base": "0"}]}
-    assert client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=staff_h).status_code == 403  # admin only
+    r = client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=staff_h)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "price_not_allowed"  # prices: admin and manager
     r = client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=admin_h)
     assert r.status_code == 200, r.text
     fixed = r.json()
@@ -654,7 +676,7 @@ def test_who_prepared_the_report(client, db, admin_h, staff_h, kitchen, staff):
     stock_up(client, admin_h, kitchen, FULL_STOCK)
     post(client, staff_h, rep, kitchen["loc"], acknowledge_unmapped=True, prepared_by="Park")
     assert client.get(f"{P}/sales-imports/{rep['id']}", headers=staff_h).json()["prepared_by"] == "Park"
-    assert client.patch(f"{P}/sales-imports/{rep['id']}", json={"prepared_by": "X"}, headers=staff_h).status_code == 403
+    assert client.patch(f"{P}/sales-imports/{rep['id']}", json={"prepared_by": "X"}, headers=staff_h).status_code == 200  # reply 112
     docs_before = db.execute(text("SELECT count(*) FROM stock_documents")).scalar()
     r = client.patch(f"{P}/sales-imports/{rep['id']}", json={"prepared_by": "Lee"}, headers=admin_h)
     assert r.status_code == 200 and r.json()["prepared_by"] == "Lee"

@@ -74,23 +74,41 @@ def balance_of(client, h, product):
     return Decimal(client.get(f"{P}/products/{product}", headers=h).json()["total_qty_base"])
 
 
-def test_blind_mode_hides_expected_from_staff_only(client, admin_h, staff_h, world):
+def test_blind_mode_hides_nothing_once_every_role_reviews(client, admin_h, staff_h, world):
+    """Blind mode hides expected quantities only from a role without inventory_review; since reply 112 every
+    role has it, so staff see the discrepancies even with blind_count on."""
     receipt(client, admin_h, world, qty="2")
     client.patch(f"{P}/settings", json={"blind_count": True}, headers=admin_h)
     inv = start(client, staff_h, world)
     count(client, staff_h, inv, world["vodka"], [(1, "bottle")])
     seen_by_staff = client.get(f"{P}/inventories/{inv['id']}", headers=staff_h).json()
-    ln = line(seen_by_staff, world["vodka"])
-    assert seen_by_staff["blind"] is True and ln["expected_base"] is None and ln["diff_base"] is None and seen_by_staff["net_cost"] is None
-    seen_by_admin = client.get(f"{P}/inventories/{inv['id']}", headers=admin_h).json()
-    assert Decimal(line(seen_by_admin, world["vodka"])["diff_base"]) == -700
+    assert seen_by_staff["blind"] is False
+    assert Decimal(line(seen_by_staff, world["vodka"])["diff_base"]) == -700
 
 
-def test_staff_cannot_complete_or_cancel(client, admin_h, staff_h, world):
-    receipt(client, admin_h, world)
+def test_staff_complete_and_cancel_counts(client, db, admin_h, staff_h, world):
+    """Owner, reply 112: staff see the discrepancies, complete and cancel counts."""
+    receipt(client, admin_h, world, qty="2")
     inv = start(client, staff_h, world)
-    assert complete(client, staff_h, inv).status_code == 403
-    assert client.post(f"{P}/inventories/{inv['id']}/cancel", headers=staff_h).status_code == 403
+    assert client.post(f"{P}/inventories/{inv['id']}/cancel", headers=staff_h).status_code == 200
+    inv = start(client, staff_h, world)
+    count(client, staff_h, inv, world["vodka"], [(1, "bottle")])
+    assert complete(client, staff_h, inv).status_code == 200
+    assert balance(db, world["vodka"], world["main"]) == 700
+
+
+def test_staff_reversal_cannot_rewrite_a_counted_past(client, admin_h, staff_h, world):
+    """Reply 112, p. 3: a reversal carries the original's date, but staff (no backdate) still cannot change what a
+    completed count saw: a document the count absorbed is refused for everyone (A1); one posted after it is fine."""
+    old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    doc = receipt(client, admin_h, world, qty="3", doc_date=old).json()
+    inv = start(client, staff_h, world)
+    count(client, staff_h, inv, world["vodka"], [(3, "bottle")])
+    complete(client, staff_h, inv)
+    r = client.post(f"{P}/documents/{doc['id']}/reverse", json={"id": str(uuid.uuid4())}, headers=staff_h)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "counted_after"
+    later = receipt(client, admin_h, world, qty="1").json()
+    assert client.post(f"{P}/documents/{later['id']}/reverse", json={"id": str(uuid.uuid4())}, headers=staff_h).status_code == 201
 
 
 # ------------------------------------------------------- completion results

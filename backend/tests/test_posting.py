@@ -219,8 +219,7 @@ def test_retry_with_same_id_returns_same_document(client, db, admin_h, world):
 def test_reverse_receipt_restores_balances(client, db, admin_h, staff_h, world):
     doc = receipt(client, admin_h, world, qty="7").json()
     rev_body = {"id": str(uuid.uuid4()), "comment": "typo: 70 instead of 7"}
-    assert client.post(f"{P}/documents/{doc['id']}/reverse", json=rev_body, headers=staff_h).status_code == 403
-    r = client.post(f"{P}/documents/{doc['id']}/reverse", json=rev_body, headers=admin_h)
+    r = client.post(f"{P}/documents/{doc['id']}/reverse", json=rev_body, headers=staff_h)  # staff reverse too (reply 112)
     assert r.status_code == 201, r.text
     rev = r.json()
     assert rev["type"] == "reversal" and rev["reversal_of"] == doc["id"]

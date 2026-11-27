@@ -111,7 +111,7 @@
     "timezone": "Time zone",
     "businessDayStart": "Business day starts at",
     "blindCount": "Hide expected quantities during counts",
-    "blindCountHint": "A nudge toward honest counting, not a security control: staff can still see stock levels elsewhere.",
+    "blindCountHint": "Has no effect at the moment: every role (including staff) may review counts, so everyone sees the expected quantities.",
     "businessDayHint": "Between closing and the next opening (e.g. 06:00): a count after midnight still belongs to the same day."
   },
   "units": {
