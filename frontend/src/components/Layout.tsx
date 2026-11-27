@@ -46,7 +46,7 @@ const sections: { key: string; items: NavItem[] }[] = [
   {
     key: "operations",
     items: [
-      { to: "/receipts", key: "receipts", icon: PackagePlus },
+      { to: "/deliveries", key: "receipts", icon: PackagePlus },
       { to: "/write-offs", key: "writeOffs", icon: PackageMinus, perm: "manual_write_off" },
       { to: "/transfers", key: "transfers", icon: ArrowLeftRight },
       { to: "/inventory", key: "inventory", icon: ClipboardCheck },

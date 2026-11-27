@@ -1,6 +1,6 @@
 # Bar Inventory
 
-Web application for stock control and inventory counts in a small bar: products, storage locations, receipts, write-offs, transfers, inventory counts, daily POS sales import with kitchen norms, a stock chart per product and a full movement journal. Quantities only: no prices are shown.
+Web application for stock control and inventory counts in a small bar: products, storage locations, deliveries, write-offs, transfers, inventory counts, daily POS sales import with kitchen norms, a stock chart per product and a full movement journal. Quantities only: no prices are shown.
 
 - Requirements: [`docs/requirements.md`](docs/requirements.md) (English translation; the owner's original is [`docs/requirements.ru.md`](docs/requirements.ru.md))
 - Architecture and agreed design decisions: [`docs/architecture.md`](docs/architecture.md)
@@ -23,7 +23,7 @@ cd bar-inventory
 1. **Start.** The first run creates `.env` with random secrets, builds and starts the app, and prints the first password for the user **`admin`**. On Windows it starts Docker Desktop if needed and opens the browser.
 2. **Open** http://localhost:8080 and sign in as `admin` with that password.
 3. **Change the password**: *Change password* at the bottom of the left menu. Then delete the value after `INITIAL_ADMIN_PASSWORD=` in `.env` (the start script keeps reminding you until you do).
-4. **Set up:** staff accounts on the *Users* page; products and storage places in the catalog. The kitchen products and POS norms of the owner's bar come with the database. Roles: **staff** post receipts, transfers and POS days, run and complete counts, and reverse documents (also correct or void a written-off POS day); a **manager** can also do manual write-offs (the *Write-offs* page), the catalog and POS norms, prices and backdated documents; an **administrator** can do everything, including users and settings.
+4. **Set up:** staff accounts on the *Users* page; products and storage places in the catalog. The kitchen products and POS norms of the owner's bar come with the database. Roles: **staff** post deliveries, transfers and POS days, run and complete counts, and reverse documents (also correct or void a written-off POS day); a **manager** can also do manual write-offs (the *Write-offs* page), the catalog and POS norms, prices and backdated documents; an **administrator** can do everything, including users and settings.
 
 Port 8080 is taken? Set `HTTP_PORT=` in `.env` before the first start (or later, then start again).
 
@@ -37,7 +37,7 @@ By default only this computer can open the app (`BIND_ADDR=127.0.0.1`). To use t
 
 `examples.bat` / `./examples.sh` fill a **fresh** install with a realistic picture, through the same API as the UI:
 
-1. a week of POS days with receipts (`examples/pos/`), moved to the seven days before yesterday;
+1. a week of POS days with deliveries (`examples/pos/`), moved to the seven days before yesterday;
 2. the owner's own POS day (`backend/app/examples/pos_day.xlsx`) for yesterday;
 3. operations over the last nine hours that run some products low: a delivery to a *Freezer*, transfers, spoilage, a staff meal, breakage, a refill and a count with shortages. Some products end red (at or below the minimum), one at exactly zero.
 
@@ -78,12 +78,12 @@ On first start the backend creates the administrator from `INITIAL_ADMIN_USERNAM
 - **Upload each day's report before you complete a night count.** A count completed after the sales already contains them. The app then refuses to write those sales off, because they would be counted twice. Mark such a report as covered by that inventory instead. The count's completion dialog lists the days not written off yet.
 - `business_day_starts_at` in Settings must lie between closing and the next opening (e.g. 06:00). A count made after midnight then still belongs to the same day.
 - Before writing off, the used quantity (in g, ml or pcs) of each product can be corrected right in the report; the stock "after" is recalculated at once, and a correction shows up in the breakdown as "Manual correction". A written-off day can be corrected later too, also after an inventory.
-- **Stock never goes below zero.** A day that sells more than the shelf has is refused with the product and the missing quantity: record the missing receipt or count the stock first.
+- **Stock never goes below zero.** A day that sells more than the shelf has is refused with the product and the missing quantity: record the missing delivery or count the stock first.
 - Products at or below their minimum stock (total over all places) are shown in red: in the report, on Stock and Products, and on the dashboard. Set the minimum in the product card.
 - Items without a norm are listed on top of the report. An administrator sets a norm (there is a one-click burger preset) or marks drinks as "not kitchen". Changing a norm does not change reports already written off.
 - A day can be written off only once, and the same sales cannot be uploaded under two dates. To redo a day, an administrator uses **Void & re-import**: the write-off is reversed.
 
-Meat is counted in **packs** of 200 g, converted to grams: a count can be entered as "2 packs + 50 g". The pack size of a product is fixed after its first receipt or count; a pack of another size is a new product.
+Meat is counted in **packs** of 200 g, converted to grams: a count can be entered as "2 packs + 50 g". The pack size of a product is fixed after its first delivery or count; a pack of another size is a new product.
 
 Click a product on **Stock** or **Products** for its card: stock by place and a chart of the stock at the end of each business day (7 / 30 / 90 days, with the minimum, and what came in and went out each day).
 

@@ -46,7 +46,9 @@ export function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="stock" element={<StockPage />} />
-        <Route path="receipts" element={<DocumentsPage key="receipt" type="receipt" />} />
+        {/* "Receipts" was renamed "Deliveries" (owner, reply 115); the API keeps /receipts */}
+        <Route path="deliveries" element={<DocumentsPage key="receipt" type="receipt" />} />
+        <Route path="receipts" element={<Navigate to="/deliveries" replace />} />
         <Route
           path="write-offs"
           element={

@@ -10,10 +10,10 @@ day and every date is recent (the app refuses documents older than a year). --or
 
 Meant for a fresh install with the kitchen products of migration 0006 and no POS reports for these days. It:
   * creates the location "Kitchen" if missing and sets example minimum stocks of the kitchen products;
-  * posts three receipts WITHOUT prices (quantities only, owner's decision): 17.11 start, 19.11 and 21.11 refills;
+  * posts three deliveries (receipts in the API) WITHOUT prices (quantities only, owner's decision): 17.11 start, 19.11 and 21.11 refills;
   * uploads every day, sets the burger norms on first sight (175 g fries + 200 g meat, 400 g for the double,
     + 1 bun; the burger codes 9000xx are made-up examples), marks drinks "not kitchen" and writes the day off.
-Receipts are sized so the stock never goes negative and a few products end the week below their minimum (red).
+Deliveries are sized so the stock never goes negative and a few products end the week below their minimum (red).
 """
 
 import json
@@ -115,8 +115,8 @@ def main() -> None:
         if day in receipts:
             lines = [{"product_id": prods[s], "location_id": loc, "qty": q, "qty_unit": u} for s, q, u in receipts[day]]
             ok(call("POST", "/receipts", {"id": str(uuid.uuid4()), "doc_date": f"{day}T05:00:00+09:00", "supplier": "Example supplier",
-                                          "comment": "Example data (week)", "lines": lines}, token=tok), f"receipt {day}")
-            print(f"{day}  receipt ({len(lines)} products)")
+                                          "comment": "Example data (week)", "lines": lines}, token=tok), f"delivery {day}")
+            print(f"{day}  delivery ({len(lines)} products)")
         q = f"?id={uuid.uuid4()}&sales_date={day}&file_name={f.name}&prepared_by={PREPARED[n % len(PREPARED)]}"
         imp = ok(call("POST", "/sales-imports" + q, raw=f.read_bytes(), token=tok, ctype=XLSX), f"upload {day}")
         items = {i["code"]: i for i in ok(call("GET", "/pos-items", token=tok), "pos items")}

@@ -287,7 +287,7 @@ def _shortage_error(db: Session, shortages: dict[tuple[int, int], dict[str, Any]
         parts.append(f"{names[pid]} at {places[loc]}: {s['available'].normalize():f} {unit} in stock, "
                      f"{s['requested'].normalize():f} {unit} needed")
     items = [s | {"available": str(s["available"]), "requested": str(s["requested"])} for s in shortages.values()]
-    return error(422, "Not enough stock (" + "; ".join(parts) + "). Stock cannot go below zero: post the missing receipt "
+    return error(422, "Not enough stock (" + "; ".join(parts) + "). Stock cannot go below zero: post the missing delivery "
                  "or count the stock first.", "insufficient_stock", items=items, can_override=False)
 
 
@@ -409,7 +409,7 @@ def reverse(db: Session, user: User, original_id: uuid.UUID, body: ReverseIn, re
     if orig is None:
         raise error(404, "Document not found", "not_found")
     if orig.status != DocStatus.posted or orig.type not in REVERSIBLE:
-        raise error(422, "Only posted receipts, write-offs and transfers can be reversed", "not_reversible")
+        raise error(422, "Only posted deliveries, write-offs and transfers can be reversed", "not_reversible")
     if db.scalar(select(exists().where(StockDocument.reversal_of == orig.id))):
         raise error(409, "This document has already been reversed", "already_reversed")
     if not from_sales_report and db.scalar(select(exists().where(SalesImport.write_off_id == orig.id))):

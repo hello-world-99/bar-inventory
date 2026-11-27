@@ -266,7 +266,7 @@ def test_pos_day_cannot_take_more_than_in_stock(client, db, admin_h, staff_h, ki
     for h, flag in ((staff_h, False), (admin_h, True)):
         r = post(client, h, rep, kitchen["loc"], acknowledge_unmapped=True, allow_negative=flag)
         assert r.status_code == 422 and r.json()["detail"]["code"] == "insufficient_stock" and r.json()["detail"]["can_override"] is False
-        assert "post the missing receipt or count the stock first" in r.json()["detail"]["message"]
+        assert "post the missing delivery or count the stock first" in r.json()["detail"]["message"]
     assert client.get(f"{P}/sales-imports/{rep['id']}", headers=staff_h).json()["status"] == "draft"
     assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == 0
     stock_up(client, admin_h, kitchen, FULL_STOCK)

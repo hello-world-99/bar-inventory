@@ -7,7 +7,7 @@
     "products": "Products",
     "locations": "Locations",
     "stock": "Stock",
-    "receipts": "Receipts",
+    "receipts": "Deliveries",
     "writeOffs": "Write-offs",
     "transfers": "Transfers",
     "inventory": "Inventory",
@@ -83,7 +83,7 @@
     "min": "min {{qty}}",
     "more_one": "and {{count}} more",
     "more_other": "and {{count}} more",
-    "recentReceipts": "Recent receipts",
+    "recentReceipts": "Recent deliveries",
     "recentWriteOffs": "Recent write-offs",
     "recentCounts": "Recent stock counts",
     "lines_one": "{{count}} line",
@@ -159,7 +159,7 @@
     "unit": "Unit",
     "bottleSize": "Bottle size (ml)",
     "packSize": "Pack size (g)",
-    "packSizeHint": "Fixed after the first receipt or count: a pack of another size is a new product.",
+    "packSizeHint": "Fixed after the first delivery or count: a pack of another size is a new product.",
     "minStock": "Minimum stock",
     "minStockIn": "Minimum stock ({{unit}})",
     "minStockHint": "Flagged as low when total stock is at or below this level. 0 = don't track.",
@@ -202,7 +202,7 @@
     "deactivateWarning_other": "{{count}} products still have stock here. The location will be hidden from new operations; history and balances are kept."
   },
   "docTypes": {
-    "receipt": "Receipt",
+    "receipt": "Delivery",
     "write_off": "Write-off",
     "transfer": "Transfer",
     "inventory_adjustment": "Inventory adjustment",
@@ -217,7 +217,7 @@
     "sales": "Sales (POS)"
   },
   "docs": {
-    "newReceipt": "New receipt",
+    "newReceipt": "New delivery",
     "newWriteOff": "New write-off",
     "newTransfer": "New transfer",
     "date": "Date",

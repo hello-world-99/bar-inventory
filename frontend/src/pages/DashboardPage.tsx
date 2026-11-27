@@ -12,7 +12,7 @@ import type { Dashboard, DocSummary } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
-/** Requirements 2.1: positions, stock value, current stock, low stock, recent receipts and write-offs, recent counts. */
+/** Requirements 2.1: positions, stock value, current stock, low stock, recent deliveries and write-offs, recent counts. */
 export function DashboardPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
@@ -90,7 +90,7 @@ export function DashboardPage() {
               )}
             </Section>
 
-            <Section title={t("dashboard.recentReceipts")} link={{ to: "/receipts", label: t("dashboard.openAll") }}>
+            <Section title={t("dashboard.recentReceipts")} link={{ to: "/deliveries", label: t("dashboard.openAll") }}>
               <DocList docs={d.recent_receipts} onOpen={setOpenDoc} detail={(x) => x.supplier || x.invoice_no || x.comment} />
             </Section>
 

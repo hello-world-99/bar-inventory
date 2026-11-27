@@ -35,7 +35,7 @@ def main() -> None:
         """The example's hour hh (7..16) mapped onto the last nine hours: 07:00 -> now - 9 h, 16:00 -> now."""
         return (now - timedelta(hours=16 - hh, minutes=1)).isoformat()
 
-    if call("GET", f"/documents/{doc_id('receipt to the freezer', day)}", token=tok)[0] == 200:
+    if call("GET", f"/documents/{doc_id('delivery to the freezer', day)}", token=tok)[0] == 200:
         sys.exit(f"The low-stock example is already loaded for {day}")
 
     locs = {x["name"]: x["id"] for x in ok(call("GET", "/locations?active=active", token=tok), "locations")}
@@ -57,7 +57,7 @@ def main() -> None:
         return x | ({"location_id": loc} if loc else {})
 
     # 07:00 a delivery goes to the freezer, 08:00 part of it moves to the kitchen
-    post("/receipts", "receipt to the freezer", {"doc_date": at(7), "supplier": "Example supplier", "lines": [
+    post("/receipts", "delivery to the freezer", {"doc_date": at(7), "supplier": "Example supplier", "lines": [
         line("KIT-FRIES", 20, "kg", freezer), line("KIT-BURGER-MEAT", 20, "pack", freezer), line("KIT-WINGS", 5, "kg", freezer)]})
     post("/transfers", "freezer to kitchen", {"doc_date": at(8), "from_location_id": freezer, "to_location_id": kitchen,
                                                "lines": [line("KIT-FRIES", 5, "kg"), line("KIT-BURGER-MEAT", 5, "pack")]})

@@ -83,4 +83,4 @@ def seed_example(db: Session) -> str:
     done = sales.post(db, admin, imp.id, PostIn(document_id=uuid.uuid4(), location_id=kitchen.id))
     db.commit()
     n = db.scalar(select(func.count()).select_from(SalesImport))
-    return f"Example data added: receipt to '{kitchen.name}', POS day {day.isoformat()} written off ({done.status.value}); {n} report(s)."
+    return f"Example data added: delivery to '{kitchen.name}', POS day {day.isoformat()} written off ({done.status.value}); {n} report(s)."
