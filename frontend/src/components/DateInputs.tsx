@@ -2,6 +2,8 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn, Input } from "@/components/ui";
 import { monthGrid, monthTitle, parseDate, parseDateTime, parseTime, showDateTime, WEEKDAYS } from "@/lib/dateInput";
+import { useAppSettings } from "@/lib/format";
+import { nowLocalIn } from "@/lib/tz";
 
 /**
  * English date and time inputs (owner, reply 118): native inputs draw their format and calendar in the browser's
@@ -80,6 +82,8 @@ function Typed({ value, onChange, max, className, required, withTime, ...rest }:
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const bad = parsed === null || (!!parsed && !!max && parsed > max);
+  // "today" and the default time on the installation's clock, not the device's (tablets often run in UTC)
+  const tz = useAppSettings().data?.timezone ?? "UTC";
 
   useEffect(() => {
     if (!open) return;
@@ -96,7 +100,7 @@ function Typed({ value, onChange, max, className, required, withTime, ...rest }:
   const pick = (day: string) => {
     // keep the typed time; otherwise the current time, never later than max
     let time = parsed && withTime ? parsed.slice(11) : "";
-    if (withTime && !time) time = max && max.slice(0, 10) === day ? max.slice(11) : max && max.slice(0, 10) < day ? "00:00" : nowHm();
+    if (withTime && !time) time = max && max.slice(0, 10) === day ? max.slice(11) : max && max.slice(0, 10) < day ? "00:00" : nowLocalIn(tz).slice(11);
     const v = withTime ? `${day}T${time}` : day;
     onChange(v);
     setOpen(false);
@@ -130,22 +134,12 @@ function Typed({ value, onChange, max, className, required, withTime, ...rest }:
         <Calendar
           selected={parsed ? parsed.slice(0, 10) : ""}
           maxDay={max ? max.slice(0, 10) : undefined}
-          today={(max ?? "").slice(0, 10) || todayIso()}
+          today={nowLocalIn(tz).slice(0, 10)}
           onPick={pick}
         />
       )}
     </div>
   );
-}
-
-function todayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function nowHm(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 function Calendar({ selected, maxDay, today, onPick }: { selected: string; maxDay?: string; today: string; onPick: (day: string) => void }) {
