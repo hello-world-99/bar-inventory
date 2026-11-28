@@ -11,7 +11,7 @@ import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
 import type { PosComponent, PosItem } from "@/lib/types";
 import { baseUnitInfo } from "@/lib/units";
-import { NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
+import { LineText, NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
 
 function NormText({ c }: { c: PosComponent }) {
   const qty = useQty();
@@ -40,7 +40,7 @@ export function PosItemsPage() {
         id: "norm",
         header: t("sales.norm"),
         enableSorting: false,
-        accessorFn: (i) => i.components.map((c) => c.product_name).join(" "),
+        accessorFn: (i) => [...i.components.map((c) => c.product_name), ...i.lines.map((x) => x.name)].join(" "),
         cell: ({ row }) => {
           const i = row.original;
           if (!i.components.length)
@@ -50,13 +50,20 @@ export function PosItemsPage() {
                 <RecipeHint offer={offers.get(i.id)} />
               </span>
             );
+          // the lines as defined ("Coke 1 × Cinder glass"); older norms have only components
           return (
             <ul className="space-y-0.5">
-              {i.components.map((c) => (
-                <li key={c.product_id}>
-                  <NormText c={c} />
-                </li>
-              ))}
+              {i.lines.length
+                ? i.lines.map((x, n) => (
+                    <li key={n}>
+                      <LineText x={x} />
+                    </li>
+                  ))
+                : i.components.map((c) => (
+                    <li key={c.product_id}>
+                      <NormText c={c} />
+                    </li>
+                  ))}
             </ul>
           );
         },

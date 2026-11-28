@@ -1,22 +1,25 @@
-"""Bar recipes by drink name (agent-room reply 122).
+"""Bar recipes by drink name (agent-room replies 122-125).
 
 The owner's cocktail recipes live in a data file kept OFF the public repository (RECIPES_FILE, by default
 app/data/recipes.local.json, git-ignored; app/data/recipes.example.json shows the format). Norms are keyed by
 POS code, but most drinks have never been sold yet, so a recipe is matched by NAME: a POS item without a norm whose
 name matches a recipe gets that recipe OFFERED as its norm (one click in the norm dialog, never applied silently).
 
-File format (JSON):
-  "measures":    {"oz": ["ml", 30], "lime_wedge": ["pcs", null], ...}   amount of ONE measure in a base unit;
-                 null = not known yet. ml, g and pcs are built in (factor 1).
-  "ingredients": {"titos": {"name": "Tito's vodka", "sku": "BAR-TITOS", "category": "alcohol",
-                            "unit": "bottle", "base_unit": "ml", "size": 750}, ...}
-                 sku null = the owner has not said which bottle yet; size null = bottle size unknown.
-  "drinks":      [{"name": "Moscow Mule", "aliases": ["Moscow mule"], "parts": [["titos", "2 oz"], ...]}]
-                 a part is "<number> <measure>" or "<measure>" (= 1), e.g. "fill_copper".
+The file holds only the recipes. Every value the owner may change is entered in the UI (reply 123): glasses and
+measures (table `measures`, referenced by code), premixes (`premixes`, by code), bottle sizes and wedge weights
+(the product card).
 
-A recipe is offered only when every part resolves: the measure is known, the ingredient has a SKU and an active
-product with that SKU exists in the matching base unit. Products are found by SKU whether `seed_products` made them
-or someone created them by hand.
+File format (JSON):
+  "ingredients": {"titos": {"name": "Tito's vodka", "sku": "BAR-TITOS", "category": "alcohol",
+                            "unit": "bottle", "base_unit": "ml", "size": 750},
+                  "longtea_mix": {"name": "Long tea mix", "premix": "longtea_mix"}, ...}
+                 sku null = the owner has not said which bottle yet; size is only used by `seed_products`.
+  "drinks":      [{"name": "Moscow Mule", "aliases": ["Moscow mule"], "parts": [["titos", "2 oz"], ...]}]
+                 a part is "<number> <measure code>" or "<measure code>" (= 1), e.g. "copper_cup" (FILL);
+                 ml, g, pcs and wedge mean base units of the ingredient.
+
+A recipe is offered only when its norm can be computed now: every ingredient is an active product (by SKU) or a
+premix with parts, every measure exists and has an amount, and the units match (app/services/norms.py).
 """
 
 import json
@@ -27,14 +30,15 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.units import QTY_QUANT
-from app.models import BaseUnit, Category, Product, Unit
+from app.models import BaseUnit, Category, Measure, Premix, Product, Unit
+from app.services import norms
 
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "data" / "recipes.local.json"
-BUILTIN = {"ml": ("ml", Decimal(1)), "g": ("g", Decimal(1)), "pcs": ("pcs", Decimal(1))}
+BASE_WORDS = {"ml": "ml", "g": "g", "pcs": "pcs", "wedge": "pcs"}  # no measure: base units of the ingredient
 
 
 class RecipeError(ValueError):
@@ -46,6 +50,7 @@ class Ingredient:
     key: str
     name: str
     sku: str | None
+    premix: str | None
     category: str
     unit: str
     base_unit: str
@@ -68,7 +73,6 @@ class Drink:
 
 @dataclass
 class Library:
-    measures: dict[str, tuple[str, Decimal | None]]
     ingredients: dict[str, Ingredient]
     drinks: list[Drink]
     by_name: dict[str, Drink] = field(default_factory=dict)
@@ -91,7 +95,7 @@ def _dec(v, what: str) -> Decimal | None:
         d = Decimal(str(v))
     except InvalidOperation:
         raise RecipeError(f"{what}: not a number: {v!r}") from None
-    if d <= 0:
+    if not d.is_finite() or d <= 0:
         raise RecipeError(f"{what}: must be positive")
     return d
 
@@ -108,21 +112,18 @@ def _part(drink: str, raw) -> Part:
 
 
 def parse_library(data: dict) -> Library:
-    measures: dict[str, tuple[str, Decimal | None]] = dict(BUILTIN)
-    for k, v in (data.get("measures") or {}).items():
-        if not (isinstance(v, list) and len(v) == 2 and v[0] in BUILTIN):
-            raise RecipeError(f"measure {k}: expected [\"ml\"|\"g\"|\"pcs\", amount or null]")
-        measures[k] = (v[0], _dec(v[1], f"measure {k}"))
-
     ingredients: dict[str, Ingredient] = {}
     for k, v in (data.get("ingredients") or {}).items():
+        if v.get("premix"):
+            ingredients[k] = Ingredient(k, v.get("name") or k, None, v["premix"], "other", "ml", "ml", None)
+            continue
         base = v.get("base_unit")
-        if base not in BUILTIN:
+        if base not in ("ml", "g", "pcs"):
             raise RecipeError(f"ingredient {k}: base_unit must be ml, g or pcs")
         unit = v.get("unit") or base
         if unit not in Unit.__members__:
             raise RecipeError(f"ingredient {k}: unknown unit {unit!r}")
-        ingredients[k] = Ingredient(k, v.get("name") or k, v.get("sku") or None, v.get("category") or "other", unit, base,
+        ingredients[k] = Ingredient(k, v.get("name") or k, v.get("sku") or None, None, v.get("category") or "other", unit, base,
                                     _dec(v.get("size"), f"ingredient {k} size"))
 
     drinks: list[Drink] = []
@@ -137,8 +138,8 @@ def parse_library(data: dict) -> Library:
         for p in parts:
             if p.ingredient not in ingredients:
                 raise RecipeError(f"{name}: unknown ingredient {p.ingredient!r}")
-            if p.measure not in measures:
-                raise RecipeError(f"{name}: unknown measure {p.measure!r}")
+            if not re.fullmatch(r"[a-z0-9_]{1,32}", p.measure):
+                raise RecipeError(f"{name}: bad measure code {p.measure!r}")
         drink = Drink(name, list(d.get("aliases") or []), parts)
         for n in [name, *drink.aliases]:
             key = normalize(n)
@@ -146,7 +147,7 @@ def parse_library(data: dict) -> Library:
                 raise RecipeError(f"the name {n!r} belongs to two recipes: {by_name[key].name} and {name}")
             by_name[key] = drink
         drinks.append(drink)
-    return Library(measures, ingredients, drinks, by_name)
+    return Library(ingredients, drinks, by_name)
 
 
 _cache: dict[str, tuple[float, Library]] = {}
@@ -172,39 +173,60 @@ def load(path: Path | None = None) -> Library | None:
 
 
 # ------------------------------------------------------------------ resolve
-def _products_by_sku(db: Session, skus: set[str]) -> dict[str, Product]:
-    rows = db.scalars(select(Product).where(Product.is_active, func.lower(Product.sku).in_([s.lower() for s in skus])))
-    return {p.sku.lower(): p for p in rows}
+class Catalog:
+    """Products by SKU, measures and premixes by code: loaded once per request."""
+
+    def __init__(self, db: Session, lib: Library):
+        skus = [i.sku.lower() for i in lib.ingredients.values() if i.sku]
+        self.products = {p.sku.lower(): p for p in db.scalars(select(Product).where(Product.is_active, func.lower(Product.sku).in_(skus)))}
+        self.measures = {m.code: m for m in db.scalars(select(Measure))}
+        self.premixes = {p.code: p for p in db.scalars(select(Premix))}
 
 
-def resolve(db: Session, lib: Library, drink: Drink, products: dict[str, Product] | None = None
-            ) -> tuple[list[tuple[Product, Decimal]], list[str]]:
-    """(product, qty in its base unit) per product, and the reasons it cannot be offered (empty = it can)."""
-    if products is None:
-        products = _products_by_sku(db, {i.sku for i in lib.ingredients.values() if i.sku})
+def resolve(db: Session, lib: Library, drink: Drink, cat: Catalog | None = None
+            ) -> tuple[list[norms.Line], dict[int, Decimal], list[str]]:
+    """The norm lines of the recipe, what they come to per product, and why it cannot be offered (empty = it can)."""
+    cat = cat or Catalog(db, lib)
+    lines: list[norms.Line] = []
     missing: list[str] = []
-    out: dict[int, tuple[Product, Decimal]] = {}
     for part in drink.parts:
         ing = lib.ingredients[part.ingredient]
-        base, amount = lib.measures[part.measure]
-        if amount is None:
-            missing.append(f"{part.measure}: amount unknown")
+        measure_id = None
+        if part.measure not in BASE_WORDS:
+            m = cat.measures.get(part.measure)
+            if m is None:
+                missing.append(f"measure '{part.measure}' does not exist")
+                continue
+            if m.amount is None:
+                missing.append(f"{m.name}: amount not entered")
+            measure_id = m.id
+        if ing.premix:
+            mix = cat.premixes.get(ing.premix)
+            if mix is None:
+                missing.append(f"premix '{ing.premix}' does not exist")
+                continue
+            if measure_id is None and part.measure != "ml":
+                missing.append(f"{ing.name}: a premix is measured in ml")
+                continue
+            lines.append(norms.Line(None, mix.id, part.qty, measure_id))
             continue
         if ing.sku is None:
             missing.append(f"{ing.name}: which product?")
             continue
-        p = products.get(ing.sku.lower())
+        p = cat.products.get(ing.sku.lower())
         if p is None:
             missing.append(f"{ing.name}: no product {ing.sku}")
             continue
-        if p.base_unit.value != base:
-            missing.append(f"{ing.name}: {part.measure} is in {base}, the product in {p.base_unit.value}")
+        if measure_id is None and (BASE_WORDS[part.measure] != p.base_unit.value or (part.measure == "wedge") != (p.unit == Unit.wedge)):
+            missing.append(f"{ing.name}: '{part.measure}' but the product is counted in {p.unit.value}")
             continue
-        prev = out.get(p.id, (p, Decimal(0)))[1]
-        out[p.id] = (p, prev + part.qty * amount)
-    comps = [(p, q.quantize(QTY_QUANT)) for p, q in out.values()]
-    missing += [f"{p.name}: rounds to zero" for p, q in comps if q <= 0]
-    return comps, sorted(set(missing))
+        lines.append(norms.Line(p.id, None, part.qty, measure_id))
+    if missing:
+        return lines, {}, sorted(set(missing))
+    try:
+        return lines, norms.expand(lines, norms.Refs(db, lines)), []
+    except HTTPException as e:
+        return lines, {}, [e.detail["message"] if isinstance(e.detail, dict) else str(e.detail)]
 
 
 # --------------------------------------------------------------------- seed
@@ -213,24 +235,26 @@ def seed_products(db: Session, lib: Library) -> tuple[list[str], list[str]]:
     No stock and no prices. Returns (created, skipped with the reason). The caller commits."""
     created, skipped = [], []
     cats = {c.code: c.id for c in db.scalars(select(Category).where(Category.code.is_not(None)))}
-    existing = _products_by_sku(db, {i.sku for i in lib.ingredients.values() if i.sku})
+    skus = [i.sku.lower() for i in lib.ingredients.values() if i.sku]
+    existing = {p.sku.lower() for p in db.scalars(select(Product).where(Product.is_active, func.lower(Product.sku).in_(skus)))}
     for ing in lib.ingredients.values():
+        if ing.premix:
+            continue
         if ing.sku is None:
             skipped.append(f"{ing.name}: which product?")
             continue
         if ing.sku.lower() in existing:
             continue
-        size = Decimal(1) if ing.unit == ing.base_unit else ing.size
+        size = Decimal(1) if ing.unit in (ing.base_unit, "wedge") else ing.size
         if size is None:
             skipped.append(f"{ing.name}: size unknown")
             continue
         if ing.category not in cats:
             skipped.append(f"{ing.name}: unknown category {ing.category}")
             continue
-        p = Product(name=ing.name, sku=ing.sku, category_id=cats[ing.category], unit=Unit(ing.unit),
-                    base_unit=BaseUnit(ing.base_unit), unit_size=size)
-        db.add(p)
-        existing[ing.sku.lower()] = p
+        db.add(Product(name=ing.name, sku=ing.sku, category_id=cats[ing.category], unit=Unit(ing.unit),
+                       base_unit=BaseUnit(ing.base_unit), unit_size=size))
+        existing.add(ing.sku.lower())
         created.append(f"{ing.name} ({ing.sku})")
     db.flush()
     return created, skipped

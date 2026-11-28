@@ -28,7 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Perm, has_perm
-from app.core.units import QTY_QUANT, UnitError, to_base
+from app.core.units import QTY_QUANT, UnitError, to_base_for
 from app.models import (
     AppSettings,
     SalesImport,
@@ -116,7 +116,7 @@ def _check_locations(db: Session, ids: Iterable[int]) -> dict[int, Location]:
 
 def _qty_base(line: QtyIn, p: Product) -> Decimal:
     try:
-        q = to_base(line.qty, line.qty_unit or p.unit, p.unit, p.base_unit, p.unit_size)
+        q = to_base_for(line.qty, line.qty_unit or p.unit, p)
     except UnitError as e:
         raise error(422, str(e), "bad_unit", product_id=p.id) from None
     if q <= 0:

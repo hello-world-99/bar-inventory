@@ -330,7 +330,7 @@ export function InventoryCountPage() {
     save({ key: `${invId}:${productId}`, entryId: uuidv4(), userId: user?.id ?? 0, inventoryId: invId, productId, parts, countedAt: new Date().toISOString(), version });
   const extraLine: InventoryLine | null =
     extra && !inv.lines.some((l) => l.product_id === extra.id)
-      ? { product_id: extra.id, product_name: extra.name, product_sku: extra.sku, category_code: extra.category_code, category_name: extra.category_name, unit: extra.unit, base_unit: extra.base_unit, unit_size: extra.unit_size, product_active: true, counted_base: null, counted_at: null, counted_by_name: null, version: 0, expected_at_start_base: null, expected_base: null, diff_base: null, unit_cost_base: null, diff_cost: null }
+      ? { product_id: extra.id, product_name: extra.name, product_sku: extra.sku, category_code: extra.category_code, category_name: extra.category_name, unit: extra.unit, base_unit: extra.base_unit, unit_size: extra.unit_size, piece_weight_g: extra.piece_weight_g, product_active: true, counted_base: null, counted_at: null, counted_by_name: null, version: 0, expected_at_start_base: null, expected_base: null, diff_base: null, unit_cost_base: null, diff_cost: null }
       : null;
 
   return (

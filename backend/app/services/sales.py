@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.settings import load_settings
 from app.core.permissions import Perm, has_perm
-from app.core.units import QTY_QUANT
+from app.core.units import QTY_QUANT, base_qty_unit
 from app.models import (
     Inventory,
     InventoryLine,
@@ -335,7 +335,7 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
             reason=WriteOffReason.sales,
             allow_negative=body.allow_negative,
             lines=[
-                WriteOffLineIn(product_id=pid, qty=qty, qty_unit=Unit(products[pid].base_unit.value), location_id=body.location_id)
+                WriteOffLineIn(product_id=pid, qty=qty, qty_unit=base_qty_unit(products[pid]), location_id=body.location_id)
                 for pid, qty in sorted(remaining.items())
             ],
         )
@@ -422,7 +422,7 @@ def _rewrite(db: Session, user: User, imp: SalesImport, old: dict[int, Decimal],
             reason=WriteOffReason.sales,
             allow_negative=allow_negative,
             lines=[
-                WriteOffLineIn(product_id=pid, qty=qty, qty_unit=Unit(products[pid].base_unit.value), location_id=loc)
+                WriteOffLineIn(product_id=pid, qty=qty, qty_unit=base_qty_unit(products[pid]), location_id=loc)
                 for pid, qty in sorted(target.items())
             ],
         )

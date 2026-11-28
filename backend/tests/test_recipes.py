@@ -1,4 +1,4 @@
-"""Bar recipes by drink name, offered as POS norms (agent-room reply 122)."""
+"""Bar recipes by drink name, offered as POS norms (agent-room replies 122-125)."""
 
 import json
 from decimal import Decimal
@@ -28,6 +28,19 @@ def pos_item(db, code, name, not_kitchen=False) -> int:
     return i
 
 
+def seeded(db):
+    recipes.seed_products(db, recipes.load())
+    db.commit()
+
+
+def as_lines(offer):
+    """The body the norm dialog sends when "Use the recipe" is clicked."""
+    def unit(x):
+        return None if x["measure_id"] else ("ml" if x["premix_id"] else "wedge" if x["unit"] == "wedge" else x["base_unit"])
+    return {"not_kitchen": False, "lines": [{"product_id": x["product_id"], "premix_id": x["premix_id"], "qty": x["amount"],
+                                             "measure_id": x["measure_id"], "qty_unit": unit(x)} for x in offer["lines"]]}
+
+
 def test_names_match_despite_case_quotes_and_ampersands():
     n = recipes.normalize
     assert n("Werther’s Original") == n("Werthers original") == "werthers original"
@@ -41,22 +54,26 @@ def test_the_library_rejects_broken_data():
     recipes.parse_library(base)  # the example itself is valid
     for broken, msg in [
         ({**base, "drinks": [{"name": "X", "parts": [["gin", "1 oz"]]}]}, "unknown ingredient"),
-        ({**base, "drinks": [{"name": "X", "parts": [["vodka", "1 cup"]]}]}, "unknown measure"),
+        ({**base, "drinks": [{"name": "X", "parts": [["vodka", "1 Cup!"]]}]}, "bad measure code"),
         ({**base, "drinks": [{"name": "X", "parts": [["vodka", "-1 oz"]]}]}, "positive"),
         ({**base, "drinks": base["drinks"] + [{"name": "screwdriver", "parts": [["vodka", "1 oz"]]}]}, "two recipes"),
-        ({**base, "measures": {"oz": ["cl", 3]}}, "measure oz"),
+        ({**base, "ingredients": {"x": {"base_unit": "cl"}}}, "base_unit"),
     ]:
         with pytest.raises(recipes.RecipeError, match=msg):
             recipes.parse_library(broken)
 
 
 @pytest.mark.parametrize("name", ["recipes.example.json", "recipes.local.json"])
-def test_shipped_recipe_files_are_valid(name):
+def test_shipped_recipe_files_are_valid(name, db):
     path = DATA / name
     if not path.exists():
         pytest.skip(f"{name} is not on this computer (kept out of git)")
     lib = recipes.parse_library(json.loads(path.read_text(encoding="utf-8")))
     assert lib.drinks
+    cat = recipes.Catalog(db, lib)
+    for d in lib.drinks:  # every measure and premix the file names exists (migration 0011)
+        _, _, missing = recipes.resolve(db, lib, d, cat)
+        assert not [m for m in missing if "does not exist" in m], (d.name, missing)
 
 
 def test_seed_creates_only_complete_products_once(db, recipes_file):
@@ -75,10 +92,10 @@ def test_seed_creates_only_complete_products_once(db, recipes_file):
 
 
 def test_a_complete_recipe_is_offered_by_name_and_saved_as_the_norm(client, db, admin_h, staff_h, recipes_file):
-    recipes.seed_products(db, recipes.load())
-    db.commit()
+    seeded(db)
+    assert db.scalar(select(Product).where(Product.sku == "BAR-LIME")).unit.value == "wedge"
     mule = pos_item(db, "002001", "Vodka Mule (glass)", not_kitchen=True)  # marked "no norm" before the recipes came
-    pos_item(db, "002002", "Screwdriver")  # FILL amount unknown: not offered
+    pos_item(db, "002002", "Screwdriver")  # the lowball has no amount yet: not offered
     pos_item(db, "002003", "Jagerbomb")  # no recipe
     normed = pos_item(db, "002004", "vodka mule")  # already has a norm: not offered
     db.execute(text("INSERT INTO pos_item_components (pos_item_id, product_id, qty_base) "
@@ -89,27 +106,47 @@ def test_a_complete_recipe_is_offered_by_name_and_saved_as_the_norm(client, db, 
     assert offers.status_code == 200, offers.text
     [offer] = offers.json()
     assert (offer["pos_item_id"], offer["recipe"]) == (mule, "Vodka Mule")
-    got = {c["product_sku"]: (Decimal(c["qty_base"]), c["base_unit"]) for c in offer["components"]}
-    assert got == {"BAR-VODKA": (Decimal(45), "ml"), "BAR-GINGER-BEER": (Decimal(120), "ml"), "BAR-LIME": (Decimal("0.125"), "pcs")}
+    got = {c["product_sku"]: Decimal(c["qty_base"]) for c in offer["components"]}
+    assert got == {"BAR-VODKA": Decimal(45), "BAR-GINGER-BEER": Decimal(120), "BAR-LIME": Decimal(1)}
+    assert [(x["name"], Decimal(x["amount"]), x["measure_name"]) for x in offer["lines"]] == [
+        ("Vodka", Decimal("1.5"), "oz"), ("Ginger beer", Decimal(120), None), ("Lime", Decimal(1), None)]
 
-    body = {"not_kitchen": False, "components": [{"product_id": c["product_id"], "qty": c["qty_base"], "qty_unit": c["base_unit"]}
-                                                 for c in offer["components"]]}
-    r = client.put(f"{P}/pos-items/{mule}", json=body, headers=admin_h)
+    r = client.put(f"{P}/pos-items/{mule}", json=as_lines(offer), headers=admin_h)
     assert r.status_code == 200, r.text
     assert r.json()["not_kitchen"] is False
     stored = db.scalars(select(PosItemComponent.qty_base).where(PosItemComponent.pos_item_id == mule)).all()
-    assert sorted(stored) == [Decimal("0.125"), Decimal(45), Decimal(120)]
+    assert sorted(stored) == [Decimal(1), Decimal(45), Decimal(120)]
     assert client.get(f"{P}/pos-items/recipes", headers=staff_h).json() == []  # has a norm now
 
 
-def test_a_recipe_needs_matching_units_and_every_amount(client, db, admin_h, recipes_file):
-    recipes.seed_products(db, recipes.load())
+def test_glasses_and_premixes_complete_a_recipe(client, db, admin_h, recipes_file):
+    seeded(db)
+    m = {x["code"]: x["id"] for x in client.get(f"{P}/measures", headers=admin_h).json()}
+    mix = next(x["id"] for x in client.get(f"{P}/premixes", headers=admin_h).json() if x["code"] == "longtea_mix")
+    pos_item(db, "002002", "Screwdriver")
+    pos_item(db, "002005", "House Highball")
+    assert client.get(f"{P}/pos-items/recipes", headers=admin_h).json() == []
+    client.patch(f"{P}/measures/{m['lowball']}", json={"amount": "150"}, headers=admin_h)
+    assert [o["recipe"] for o in client.get(f"{P}/pos-items/recipes", headers=admin_h).json()] == ["Screwdriver"]  # the premix is empty
+    vodka = db.scalar(select(Product.id).where(Product.sku == "BAR-VODKA"))
+    oj = db.scalar(select(Product.id).where(Product.sku == "BAR-ORANGE-JUICE"))
+    client.put(f"{P}/premixes/{mix}", json={"parts": [{"product_id": vodka, "weight": "1"}, {"product_id": oj, "weight": "1"}]}, headers=admin_h)
+    offers = {o["recipe"]: o for o in client.get(f"{P}/pos-items/recipes", headers=admin_h).json()}
+    hb = {c["product_sku"]: Decimal(c["qty_base"]) for c in offers["House Highball"]["components"]}
+    assert hb == {"BAR-VODKA": 30, "BAR-ORANGE-JUICE": 30, "BAR-GINGER-BEER": 150}  # 2 oz of a 1:1 mix + a lowball
+    r = client.put(f"{P}/pos-items/{offers['House Highball']['pos_item_id']}", json=as_lines(offers["House Highball"]), headers=admin_h)
+    assert r.status_code == 200, r.text
+    assert [(x["name"], x["measure_name"]) for x in r.json()["lines"]] == [("Long tea mix", "oz"), ("Ginger beer", "Lowball")]
+
+
+def test_a_recipe_needs_matching_units(client, db, admin_h, recipes_file):
+    seeded(db)
     db.execute(text("UPDATE products SET base_unit = 'g', unit = 'kg', unit_size = 1000 WHERE sku = 'BAR-GINGER-BEER'"))  # kept in grams by hand
     db.commit()
     pos_item(db, "002001", "Vodka Mule")
     lib = recipes.load()
-    _, missing = recipes.resolve(db, lib, lib.match("vodka mule"))
-    assert missing == ["Ginger beer: ml is in ml, the product in g"]
+    _, _, missing = recipes.resolve(db, lib, lib.match("vodka mule"))
+    assert missing == ["Ginger beer: 'ml' but the product is counted in kg"]
     assert client.get(f"{P}/pos-items/recipes", headers=admin_h).json() == []
 
 
@@ -121,7 +158,7 @@ def test_no_recipes_file_means_no_offers_and_a_broken_one_is_reported(client, db
     bad.write_text('{"drinks": [{"name": "X"}]}', encoding="utf-8")
     monkeypatch.setenv("RECIPES_FILE", str(bad))
     r = client.get(f"{P}/pos-items/recipes", headers=admin_h)
-    assert r.status_code == 503 and r.json()["detail"]["code"] == "recipes_invalid"
+    assert r.status_code == 500 and r.json()["detail"]["code"] == "recipes_invalid"
 
 
 def test_the_owner_recipes_match_the_cocktails_already_sold():
@@ -136,12 +173,11 @@ def test_the_owner_recipes_match_the_cocktails_already_sold():
     assert lib.match("Jagerbomb") is None  # no recipe from the owner
 
 
-def test_pos_item_table_unchanged_by_offers(client, db, admin_h, recipes_file):
+def test_offers_never_write(client, db, admin_h, recipes_file):
     """Listing offers never writes: an offer is applied only by saving the norm."""
-    recipes.seed_products(db, recipes.load())
-    db.commit()
+    seeded(db)
     mule = pos_item(db, "002001", "Vodka Mule", not_kitchen=True)
     client.get(f"{P}/pos-items/recipes", headers=admin_h)
     db.expire_all()
     item = db.get(PosItem, mule)
-    assert item.not_kitchen is True and item.components == []
+    assert item.not_kitchen is True and item.components == [] and item.lines == []

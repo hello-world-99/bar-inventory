@@ -24,6 +24,7 @@ os.environ["DATABASE_URL"] = TEST_DB_URL  # make the app use the test database e
 from app.api.v1.auth import login_limiter, user_login_limiter  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services import bar_seed  # noqa: E402
 from app.models import Role, User  # noqa: E402
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,7 +55,8 @@ def engine():
     cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
-    eng = create_engine(TEST_DB_URL)
+    # no server-side prepared statements: migration tests drop and re-create enum types (0011 measure_kind)
+    eng = create_engine(TEST_DB_URL, connect_args={"prepare_threshold": None})
     yield eng
     eng.dispose()
 
@@ -72,6 +74,7 @@ def clean_db(engine) -> Iterator[None]:
             conn.execute(text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " RESTART IDENTITY CASCADE"))
         conn.execute(text("DELETE FROM settings; INSERT INTO settings (id) VALUES (1)"))
         conn.execute(text(SEED_CATEGORIES_SQL))
+        bar_seed.seed(conn)  # glasses, measures, long tea mix (0011)
     login_limiter.clear()
     user_login_limiter.clear()
 

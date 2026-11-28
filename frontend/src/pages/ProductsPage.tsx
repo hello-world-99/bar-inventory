@@ -40,11 +40,12 @@ interface Draft {
   barcode: string;
   full_weight_g: string;
   empty_weight_g: string;
+  piece_weight_g: string; // g per wedge
 }
 
 function toDraft(p?: Product): Draft {
   if (!p)
-    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "" };
+    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "", piece_weight_g: "" };
   return {
     name: p.name,
     sku: p.sku,
@@ -55,6 +56,7 @@ function toDraft(p?: Product): Draft {
     barcode: p.barcode ?? "",
     full_weight_g: p.full_weight_g ?? "",
     empty_weight_g: p.empty_weight_g ?? "",
+    piece_weight_g: p.piece_weight_g ? plain(new Big(p.piece_weight_g)) : "",
   };
 }
 
@@ -86,6 +88,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
     const container = isContainer(d.unit);
     if (container && (!isNum(d.unit_size) || Number(d.unit_size) <= 0)) return setLocalError(t(d.unit === "pack" ? "products.errors.packSize" : "products.errors.bottleSize"));
     if (!isNum(d.min_stock)) return setLocalError(t("products.errors.number"));
+    const wedge = d.unit === "wedge";
+    if (wedge && d.piece_weight_g.trim() && (!isNum(d.piece_weight_g) || Number(d.piece_weight_g) <= 0)) return setLocalError(t("products.errors.number"));
     const unitInfo = { unit: d.unit, base_unit: BASE_OF[d.unit], unit_size: container ? d.unit_size : d.unit === "l" || d.unit === "kg" ? "1000" : "1" };
     const isBottle = d.unit === "bottle";
     const body: Record<string, unknown> = {
@@ -96,6 +100,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       barcode: d.barcode.trim() || null,
       full_weight_g: isBottle && d.full_weight_g.trim() ? d.full_weight_g.trim() : null,
       empty_weight_g: isBottle && d.empty_weight_g.trim() ? d.empty_weight_g.trim() : null,
+      piece_weight_g: wedge && d.piece_weight_g.trim() ? d.piece_weight_g.trim() : null, // editable at any time
     };
     if (!locked) {
       body.unit = d.unit;
@@ -151,7 +156,11 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
           ))}
         </Select>
       </Field>
-      {isContainer(d.unit) ? (
+      {d.unit === "wedge" ? (
+        <Field label={t("products.pieceWeight")} hint={t("products.pieceWeightHint")}>
+          <Input inputMode="decimal" value={d.piece_weight_g} onChange={(e) => set({ piece_weight_g: e.target.value })} />
+        </Field>
+      ) : isContainer(d.unit) ? (
         <Field label={t(d.unit === "pack" ? "products.packSize" : "products.bottleSize")} hint={d.unit === "pack" ? t("products.packSizeHint") : undefined}>
           <Input inputMode="decimal" value={d.unit_size} disabled={locked} onChange={(e) => set({ unit_size: e.target.value })} required />
         </Field>

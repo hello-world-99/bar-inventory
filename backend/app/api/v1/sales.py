@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session, aliased, selectinload
 from app.api.deps import DbSession, require
 from app.api.errors import constraint_name
 from app.core.permissions import Perm
-from app.core.units import UnitError, to_base
+from app.core.units import UnitError, to_base_for
 from app.models import (
+    BaseUnit,
     Location,
     PosItem,
     PosItemComponent,
@@ -26,6 +27,7 @@ from app.models import (
     SalesImport,
     SalesImportStatus,
     StockBalance,
+    Unit,
     User,
 )
 from app.schemas_sales import (
@@ -36,6 +38,8 @@ from app.schemas_sales import (
     PosItemIn,
     PosItemOut,
     PosLineOut,
+    NormLineIn,
+    NormLineOut,
     PreparedByIn,
     PostIn,
     RecipeOffer,
@@ -46,7 +50,7 @@ from app.schemas_sales import (
     UsagePart,
     VoidIn,
 )
-from app.services import recipes, sales
+from app.services import norms, recipes, sales
 from app.services.pos_xlsx import MAX_FILE_BYTES, ParseError
 from app.services.posting import current_cost, error
 
@@ -266,41 +270,67 @@ def _component(p: Product, qty_base: Decimal) -> ComponentOut:
                         unit_size=p.unit_size, is_active=p.is_active, qty_base=qty_base)
 
 
+def _lines_out(lines: list[norms.Line], refs: norms.Refs) -> list[NormLineOut]:
+    out = []
+    for x in lines:
+        m = refs.measures.get(x.measure_id) if x.measure_id is not None else None
+        if x.product_id is not None:
+            p = refs.products[x.product_id]
+            name, base, unit, size, piece = p.name, p.base_unit, p.unit, p.unit_size, p.piece_weight_g
+        else:
+            name, base, unit, size, piece = refs.premixes[x.premix_id].name, BaseUnit.ml, None, None, None
+        out.append(NormLineOut(product_id=x.product_id, premix_id=x.premix_id, name=name, base_unit=base, unit=unit, unit_size=size,
+                               piece_weight_g=piece, amount=x.amount, measure_id=x.measure_id, measure_name=m.name if m else None,
+                               measure_amount=m.amount if m else None))
+    return out
+
+
 def _item_out(db: Session, item: PosItem) -> PosItemOut:
-    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_([c.product_id for c in item.components])))}
+    lines = [norms.Line(x.product_id, x.premix_id, x.amount, x.measure_id) for x in item.lines]
+    refs = norms.Refs(db, lines)
+    missing = {c.product_id for c in item.components} - refs.products.keys()
+    refs.products |= {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(missing)))}
     return PosItemOut(
         id=item.id, code=item.code, name=item.name, not_kitchen=item.not_kitchen, updated_at=item.updated_at,
-        components=[_component(products[c.product_id], c.qty_base) for c in item.components],
+        components=[_component(refs.products[c.product_id], c.qty_base) for c in item.components],
+        lines=_lines_out(lines, refs),
     )
+
+
+def _items_query():
+    return select(PosItem).options(selectinload(PosItem.components), selectinload(PosItem.lines))
 
 
 @router.get("/pos-items", response_model=list[PosItemOut])
 def list_pos_items(_: Viewer, db: DbSession) -> list[PosItemOut]:
-    items = db.scalars(select(PosItem).options(selectinload(PosItem.components)).order_by(PosItem.not_kitchen, func.lower(PosItem.name)))
+    items = db.scalars(_items_query().order_by(PosItem.not_kitchen, func.lower(PosItem.name)))
     return [_item_out(db, i) for i in items]
 
 
 @router.get("/pos-items/recipes", response_model=list[RecipeOffer])
 def recipe_offers(_: Viewer, db: DbSession) -> list[RecipeOffer]:
-    """Recipes offered as norms (reply 122): POS items without a norm whose name matches a complete recipe."""
+    """Recipes offered as norms (replies 122-125): POS items without a norm whose name matches a recipe that can be
+    computed now. Reading never writes."""
     try:
         lib = recipes.load()
     except (recipes.RecipeError, ValueError) as e:
-        raise error(503, f"The recipes file is invalid: {e}", "recipes_invalid") from None
+        raise error(500, f"The recipes file is invalid: {e}", "recipes_invalid") from None
     if lib is None:
         return []
     has_norm = select(PosItemComponent.pos_item_id).where(PosItemComponent.pos_item_id == PosItem.id).exists()
     items = db.scalars(select(PosItem).where(~has_norm).order_by(PosItem.id))
-    products = recipes._products_by_sku(db, {i.sku for i in lib.ingredients.values() if i.sku})
+    cat = recipes.Catalog(db, lib)
     out = []
     for item in items:
         drink = lib.match(item.name)
         if drink is None:
             continue
-        comps, missing = recipes.resolve(db, lib, drink, products)
-        if not missing:
-            out.append(RecipeOffer(pos_item_id=item.id, code=item.code, recipe=drink.name,
-                                   components=[_component(p, q) for p, q in comps]))
+        lines, totals, missing = recipes.resolve(db, lib, drink, cat)
+        if missing:
+            continue
+        refs = norms.Refs(db, lines)
+        out.append(RecipeOffer(pos_item_id=item.id, code=item.code, recipe=drink.name, lines=_lines_out(lines, refs),
+                               components=[_component(refs.products[pid], q) for pid, q in sorted(totals.items())]))
     return out
 
 
@@ -321,36 +351,51 @@ def mark_not_kitchen(body: NotKitchenIn, _: Manager, db: DbSession) -> list[PosI
     return [_item_out(db, i) for i in items]
 
 
+def _norm_lines(db: Session, body: PosItemIn) -> list[norms.Line]:
+    """Lines from the request; quantities without a measure are converted to the base unit of the ingredient."""
+    if body.lines is not None and body.components:
+        raise error(422, "Send either lines or components", "bad_norm")
+    raw = body.lines if body.lines is not None else [NormLineIn(product_id=c.product_id, qty=c.qty, qty_unit=c.qty_unit) for c in body.components]
+    ids = [x.product_id for x in raw if x.product_id is not None]
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+    lines = []
+    for x in raw:
+        if (x.product_id is None) == (x.premix_id is None):
+            raise error(422, "Each line needs a product or a premix", "bad_norm")
+        amount = x.qty
+        if x.measure_id is None and x.product_id is not None:
+            p = products.get(x.product_id)
+            if p is None or not p.is_active:
+                raise error(422, "Unknown or inactive product(s)", "inactive_product", product_ids=[x.product_id])
+            try:
+                amount = to_base_for(x.qty, x.qty_unit or p.unit, p)
+            except UnitError as e:
+                raise error(422, str(e), "bad_unit", product_id=p.id) from None
+            if amount <= 0:
+                raise error(422, f"The quantity of '{p.name}' rounds to zero", "zero_qty", product_id=p.id)
+        elif x.measure_id is None:  # premix in ml or l
+            if x.qty_unit not in (None, Unit.ml, Unit.l):
+                raise error(422, "A premix is measured in ml", "bad_unit")
+            amount = x.qty * (1000 if x.qty_unit == Unit.l else 1)
+        lines.append(norms.Line(x.product_id, x.premix_id, amount, x.measure_id))
+    return lines
+
+
 @router.put("/pos-items/{item_id}", response_model=PosItemOut)
 def update_pos_item(item_id: int, body: PosItemIn, _: Manager, db: DbSession) -> PosItemOut:
     def apply() -> PosItem:
-        item = db.scalar(select(PosItem).where(PosItem.id == item_id).options(selectinload(PosItem.components)).with_for_update())
+        norms.lock(db)
+        item = db.scalar(_items_query().where(PosItem.id == item_id).with_for_update())
         if item is None:
             raise HTTPException(404, "POS item not found")
-        if body.not_kitchen and body.components:
-            raise error(422, "An item marked 'not kitchen' cannot have a norm", "not_kitchen_with_norm")
-        ids = [c.product_id for c in body.components]
+        lines = _norm_lines(db, body)
+        if body.not_kitchen and lines:
+            raise error(422, "An item marked 'no norm' cannot have a norm", "not_kitchen_with_norm")
+        ids = [x.product_id for x in lines if x.product_id is not None]
         if len(set(ids)) != len(ids):
             raise error(422, "Each product can appear only once in a norm", "duplicate_product")
-        products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
-        missing = [i for i in ids if i not in products or not products[i].is_active]
-        if missing:
-            raise error(422, "Unknown or inactive product(s)", "inactive_product", product_ids=missing)
-        comps = []
-        for c in body.components:
-            p = products[c.product_id]
-            try:
-                q = to_base(c.qty, c.qty_unit or p.unit, p.unit, p.base_unit, p.unit_size)
-            except UnitError as e:
-                raise error(422, str(e), "bad_unit", product_id=p.id) from None
-            if q <= 0:
-                raise error(422, f"The quantity of '{p.name}' rounds to zero", "zero_qty", product_id=p.id)
-            comps.append(PosItemComponent(product_id=p.id, qty_base=q))
+        norms.save_lines(db, item, lines)
         item.not_kitchen = body.not_kitchen
-        item.components = []
-        db.flush()  # delete the old rows first: a product kept in the norm reuses the same primary key
-        item.components = comps
-        item.updated_at = func.now()
         db.flush()
         return item
 

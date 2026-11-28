@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.models import BaseUnit, SalesImportStatus, Unit
-from app.schemas_docs import QtyIn
+from app.schemas_docs import PositiveQty, QtyIn
 
 
 class UsagePart(BaseModel):
@@ -129,12 +129,29 @@ class ComponentOut(BaseModel):
     qty_base: Decimal
 
 
+class NormLineOut(BaseModel):
+    """A line of a norm (reply 123): `amount` measures, or base units of the ingredient when there is no measure."""
+
+    product_id: int | None
+    premix_id: int | None
+    name: str  # of the product or the premix
+    base_unit: BaseUnit  # of the ingredient (ml for a premix)
+    unit: Unit | None  # of the product, for showing the amount
+    unit_size: Decimal | None
+    piece_weight_g: Decimal | None
+    amount: Decimal
+    measure_id: int | None
+    measure_name: str | None
+    measure_amount: Decimal | None  # base units in one measure
+
+
 class PosItemOut(BaseModel):
     id: int
     code: str
     name: str
     not_kitchen: bool
-    components: list[ComponentOut]
+    components: list[ComponentOut]  # recalculated from the lines: the result, never edited directly
+    lines: list[NormLineOut] = []
     updated_at: datetime
 
 
@@ -142,12 +159,22 @@ class RecipeOffer(BaseModel):
     pos_item_id: int
     code: str
     recipe: str
-    components: list[ComponentOut]
+    lines: list[NormLineOut]
+    components: list[ComponentOut]  # what the lines come to with the current measures and premixes
+
+
+class NormLineIn(BaseModel):
+    product_id: int | None = None
+    premix_id: int | None = None
+    qty: PositiveQty
+    qty_unit: Unit | None = None  # without a measure: the unit of qty (default: the product's unit; ml for a premix)
+    measure_id: int | None = None  # qty measures of this glass / measure
 
 
 class PosItemIn(BaseModel):
     not_kitchen: bool = False
-    components: list[QtyIn] = Field(default_factory=list, max_length=20)
+    lines: list[NormLineIn] | None = Field(default=None, max_length=20)
+    components: list[QtyIn] = Field(default_factory=list, max_length=20)  # older clients: plain lines, no measures
 
 
 class NotKitchenIn(BaseModel):

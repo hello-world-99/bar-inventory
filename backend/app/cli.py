@@ -86,9 +86,10 @@ def recipes_command(cmd: str) -> None:
             print(f"skipped {len(skipped)}" + "".join(f"\n  - {s}" for s in skipped))
             return
         names = {recipes.normalize(n) for n in db.scalars(select(PosItem.name))}
+        cat = recipes.Catalog(db, lib)
         ready = 0
         for d in lib.drinks:
-            _, missing = recipes.resolve(db, lib, d)
+            _, _, missing = recipes.resolve(db, lib, d, cat)
             ready += not missing
             seen = "POS" if any(recipes.normalize(n) in names for n in [d.name, *d.aliases]) else "   "
             print(f"{'OK  ' if not missing else 'WAIT'} {seen} {d.name}" + ("" if not missing else "  <- " + "; ".join(missing)))

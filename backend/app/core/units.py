@@ -14,6 +14,7 @@ BASE_OF: dict[Unit, BaseUnit] = {
     Unit.g: BaseUnit.g,
     Unit.kg: BaseUnit.g,
     Unit.pcs: BaseUnit.pcs,
+    Unit.wedge: BaseUnit.pcs,  # the base counts wedges, not whole fruits
 }
 
 FIXED_SIZE: dict[Unit, Decimal] = {
@@ -22,6 +23,7 @@ FIXED_SIZE: dict[Unit, Decimal] = {
     Unit.g: Decimal(1),
     Unit.kg: Decimal(1000),
     Unit.pcs: Decimal(1),
+    Unit.wedge: Decimal(1),
 }
 
 
@@ -54,6 +56,8 @@ def factor(qty_unit: Unit, product_unit: Unit, base_unit: BaseUnit, unit_size: D
     """
     if qty_unit == product_unit:
         return unit_size
+    if Unit.wedge in (qty_unit, product_unit):  # a wedge is not a piece: 1 wedge of a whole lime is not 1 lime
+        raise UnitError(f"Quantity in '{qty_unit.value}' is not compatible with a product measured in '{product_unit.value}'")
     if BASE_OF[qty_unit] != base_unit or qty_unit in CONTAINERS:
         raise UnitError(f"Quantity in '{qty_unit.value}' is not compatible with a product measured in '{product_unit.value}'")
     return FIXED_SIZE[qty_unit]
@@ -62,3 +66,17 @@ def factor(qty_unit: Unit, product_unit: Unit, base_unit: BaseUnit, unit_size: D
 def to_base(qty: Decimal, qty_unit: Unit, product_unit: Unit, base_unit: BaseUnit, unit_size: Decimal) -> Decimal:
     value = (qty * factor(qty_unit, product_unit, base_unit, unit_size)).quantize(QTY_QUANT, ROUND_HALF_UP)
     return value
+
+
+def to_base_for(qty: Decimal, qty_unit: Unit, product) -> Decimal:
+    """to_base for a product row; a product counted in wedges also accepts grams by the weight of a wedge."""
+    if product.unit == Unit.wedge and qty_unit == Unit.g:
+        if not product.piece_weight_g:
+            raise UnitError(f"Set the weight of a wedge of '{product.name}' to enter it in grams")
+        return (qty / product.piece_weight_g).quantize(QTY_QUANT, ROUND_HALF_UP)
+    return to_base(qty, qty_unit, product.unit, product.base_unit, product.unit_size)
+
+
+def base_qty_unit(product) -> Unit:
+    """The unit that means "base units" of this product: wedges for a product counted in wedges."""
+    return Unit.wedge if product.unit == Unit.wedge else Unit(product.base_unit.value)

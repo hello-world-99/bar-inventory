@@ -59,7 +59,7 @@ export function useMoney() {
 
 export function useQty() {
   const { t } = useTranslation();
-  const label = (u: Unit) => t(`units.short.${u}`);
+  const label = (u: Unit, n?: Big) => (u === "wedge" && n?.eq(1) ? t("units.one.wedge") : t(`units.short.${u}`));
   return (qtyBase: string, p: UnitInfo) => formatQty(qtyBase, p, label);
 }
 

@@ -13,6 +13,7 @@ from app.api.errors import integrity_to_http
 from app.core.permissions import Perm
 from app.core.units import BASE_OF, UnitError, resolve_unit_size
 from app.services import history as history_service
+from app.services import norms
 from app.services import usage as usage_service
 from app.services.posting import to_won, usd_rate
 from app.models import (
@@ -25,6 +26,7 @@ from app.models import (
     StockBalance,
     StockDocumentLine,
     StockMovement,
+    Unit,
     User,
 )
 from app.schemas_catalog import (
@@ -296,10 +298,16 @@ def _check_weights(full, empty) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Full bottle weight must exceed empty weight")
 
 
+def _check_piece_weight(unit: Unit, piece_weight) -> None:
+    if piece_weight is not None and unit != Unit.wedge:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The weight of a wedge is only for products counted in wedges")
+
+
 @router.post("/products", response_model=ProductDetail, status_code=status.HTTP_201_CREATED)
 def create_product(body: ProductCreate, user: Manager, db: DbSession) -> ProductDetail:
     _check_category(db, body.category_id)
     _check_weights(body.full_weight_g, body.empty_weight_g)
+    _check_piece_weight(body.unit, body.piece_weight_g)
     try:
         size = resolve_unit_size(body.unit, body.unit_size)
     except UnitError as e:
@@ -318,6 +326,7 @@ def create_product(body: ProductCreate, user: Manager, db: DbSession) -> Product
         barcode=body.barcode,
         full_weight_g=body.full_weight_g,
         empty_weight_g=body.empty_weight_g,
+        piece_weight_g=body.piece_weight_g,
         is_active=True,
     )
     db.add(p)
@@ -348,7 +357,14 @@ def update_product(product_id: int, body: ProductUpdate, user: Manager, db: DbSe
                     "Units cannot change once the product is used in documents or counts; "
                     "create a new product and deactivate this one",
                 )
+            if BASE_OF[new_unit] != p.base_unit and norms.products_in_norms(db, p.id):
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "The product is in a POS norm or a premix, which are in its current unit; remove it there first",
+                )
             p.unit, p.base_unit, p.unit_size = new_unit, BASE_OF[new_unit], new_size
+            if new_unit != Unit.wedge:
+                p.piece_weight_g = None
 
     for field in ("name", "sku", "min_stock_base"):
         if field in sent:
@@ -368,9 +384,10 @@ def update_product(product_id: int, body: ProductUpdate, user: Manager, db: DbSe
     if price is not None and price != p.purchase_price:
         p.purchase_price = price
         p.price_updated_at = func.now()  # a manual price wins over receipts dated earlier
-    for field in ("barcode", "full_weight_g", "empty_weight_g"):  # nullable: explicit null clears
+    for field in ("barcode", "full_weight_g", "empty_weight_g", "piece_weight_g"):  # nullable: explicit null clears
         if field in sent:
             setattr(p, field, getattr(body, field))
+    _check_piece_weight(p.unit, p.piece_weight_g)  # editable at any time: the base stays wedges
     if "is_active" in sent and body.is_active is not None:
         p.is_active = body.is_active
     _check_weights(p.full_weight_g, p.empty_weight_g)

@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   ChefHat,
+  GlassWater,
   KeyRound,
   ClipboardCheck,
   LayoutDashboard,
@@ -60,6 +61,7 @@ const sections: { key: string; items: NavItem[] }[] = [
       { to: "/products", key: "products", icon: Package },
       { to: "/locations", key: "locations", icon: Warehouse },
       { to: "/pos-items", key: "posItems", icon: ChefHat },
+      { to: "/bar-measures", key: "barMeasures", icon: GlassWater },
     ],
   },
   {

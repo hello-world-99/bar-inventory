@@ -4,9 +4,10 @@ import { formatQty, fromBase, inputUnits, plain, toBase, type Unit, type UnitInf
 const bottle: UnitInfo = { unit: "bottle", base_unit: "ml", unit_size: "700.000" };
 const kg: UnitInfo = { unit: "kg", base_unit: "g", unit_size: "1000.000" };
 const pcs: UnitInfo = { unit: "pcs", base_unit: "pcs", unit_size: "1.000" };
-const short: Record<Unit, string> = { pcs: "pcs", bottle: "btl", pack: "pk", l: "l", ml: "ml", kg: "kg", g: "g" };
+const short: Record<Unit, string> = { pcs: "pcs", bottle: "btl", pack: "pk", l: "l", ml: "ml", kg: "kg", g: "g", wedge: "wedges" };
 const pack: UnitInfo = { unit: "pack", base_unit: "g", unit_size: "200.000" };
 const label = (u: Unit) => short[u];
+const lemon: UnitInfo = { unit: "wedge", base_unit: "pcs", unit_size: "1.000", piece_weight_g: "8" };
 
 describe("units", () => {
   it("converts bottles and ml both ways", () => {
@@ -50,5 +51,16 @@ describe("units", () => {
     expect(formatQty("450", pack, label)).toEqual({ main: "2 pk + 50 g", alt: "450 g" });
     expect(formatQty("50", pack, label)).toEqual({ main: "50 g" });
     expect(formatQty("0", pack, label)).toEqual({ main: "0 pk" });
+  });
+
+  it("wedges: grams by the weight of a wedge, never pieces (reply 123)", () => {
+    expect(inputUnits(lemon)).toEqual(["wedge", "g"]);
+    expect(inputUnits({ ...lemon, piece_weight_g: null })).toEqual(["wedge"]);
+    expect(toBase("80", "g", lemon).toString()).toBe("10");
+    expect(toBase("3", "wedge", lemon).toString()).toBe("3");
+    expect(() => toBase("1", "pcs", lemon)).toThrow();
+    expect(() => toBase("1", "wedge", pcs)).toThrow();
+    expect(formatQty("12", lemon, label)).toEqual({ main: "12 wedges", alt: "≈ 96 g" });
+    expect(formatQty("12", { ...lemon, piece_weight_g: null }, label)).toEqual({ main: "12 wedges" });
   });
 });

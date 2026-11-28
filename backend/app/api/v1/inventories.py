@@ -71,6 +71,7 @@ class LineOut(BaseModel):
     unit: Unit
     base_unit: BaseUnit
     unit_size: Decimal
+    piece_weight_g: Decimal | None = None  # wedges: grams can be counted too (reply 123)
     product_active: bool
     counted_base: Decimal | None
     counted_at: datetime | None
@@ -157,7 +158,7 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
         lines.append(
             LineOut(
                 product_id=p.id, product_name=p.name, product_sku=p.sku, category_code=c.code, category_name=c.name,
-                unit=p.unit, base_unit=p.base_unit, unit_size=p.unit_size, product_active=p.is_active,
+                unit=p.unit, base_unit=p.base_unit, unit_size=p.unit_size, piece_weight_g=p.piece_weight_g, product_active=p.is_active,
                 counted_base=line.counted_base, counted_at=line.counted_at, counted_by_name=counter_name, version=line.version,
                 expected_at_start_base=None if blind else line.expected_at_start_base,
                 expected_base=None if blind else expected,

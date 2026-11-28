@@ -12,6 +12,7 @@ import { JournalPage } from "./pages/JournalPage";
 import { LocationsPage } from "./pages/LocationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ProductsPage } from "./pages/ProductsPage";
+import { BarMeasuresPage } from "./pages/sales/BarMeasuresPage";
 import { PosItemsPage } from "./pages/sales/PosItemsPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { SalesReportPage } from "./pages/sales/SalesReportPage";
@@ -63,6 +64,7 @@ export function App() {
         <Route path="sales" element={<SalesPage />} />
         <Route path="sales/:id" element={<SalesReportPage />} />
         <Route path="pos-items" element={<PosItemsPage />} />
+        <Route path="bar-measures" element={<BarMeasuresPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="locations" element={<LocationsPage />} />

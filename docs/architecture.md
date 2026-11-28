@@ -32,7 +32,7 @@ The API is REST under `/api/v1/...`. FastAPI generates OpenAPI, which is the con
 A product has three fields:
 
 - `base_unit` ∈ `ml | g | pcs` — the unit every quantity is stored in (`qty_base`, `NUMERIC(14,3)`).
-- `unit` ∈ `pcs | bottle | pack | l | ml | kg | g` — the product's own unit: purchases, the price and the default display use it.
+- `unit` ∈ `pcs | bottle | pack | wedge | l | ml | kg | g` — the product's own unit: purchases, the price and the default display use it.
 - `unit_size` — how many `base_unit` one `unit` holds.
 
 | unit | base_unit | unit_size |
@@ -44,6 +44,7 @@ A product has three fields:
 | g | g | 1 (fixed) |
 | kg | g | 1000 (fixed) |
 | pcs | pcs | 1 (fixed) |
+| wedge | pcs | 1 (fixed): the base counts wedges; grams via `piece_weight_g` (reply 123) |
 
 Invariants:
 
@@ -310,12 +311,22 @@ The owner uploads the POS daily "sales by item" report (`.xlsx`). The app comput
   - Philly 200 g meat + 1 bun.
 - The burger (175 g fries + 200 g meat + 1 bun) is a one-click preset; its POS code is unknown yet.
 
-**Bar recipes** (reply 122, `services/recipes.py`).
+**Bar recipes** (replies 122-125, `services/recipes.py`).
 - Norms are keyed by POS code, but most cocktails have not been sold yet, so the owner's recipes are matched by **name** (case, apostrophes, `&`/`and`, punctuation ignored; other POS spellings as aliases).
 - Data file `app/data/recipes.local.json`, **not in git** (business data, public repository); `RECIPES_FILE` overrides the path, `recipes.example.json` shows the format. Re-read when it changes.
-- Measures in the owner's words (`oz` = 30 ml, `dash`, `tsp`, `lime_wedge`, `fill_<glass>` …), each = an amount in ml / g / pcs; `null` until the owner says. Ingredients point at catalog products by SKU (`null` = brand not chosen yet).
-- `GET /pos-items/recipes` (any role): POS items **without a norm** (also "no norm" ones) whose name matches a recipe that fully resolves: every amount known, every SKU an active product in the same base unit. The norm dialog fills the rows from it; saving is the usual `PUT /pos-items/{id}` (manager), which also clears "no norm". Nothing is applied without that click.
+- The file holds only recipes. Parts are "<qty> <measure code>" (`2 oz`, `cinder_glass`, `1 wedge`, `120 ml`): measures and glasses come from the table `measures` (entered in the UI), ingredients are catalog products by SKU (`null` = brand not chosen yet) or premixes by code.
+- `GET /pos-items/recipes` (any role): POS items **without a norm** (also "no norm" ones) whose name matches a recipe whose norm can be computed now (see norm lines below). It returns the lines and what they come to. The norm dialog fills the rows from it; saving is the usual `PUT /pos-items/{id}` (manager), which also clears "no norm". Nothing is applied without that click.
 - `python -m app.cli recipes check | seed`: what each recipe waits for; create the products whose SKU and size are known (no stock, no prices).
+
+**Norm lines, measures, premixes** (replies 123-125, migration 0011, `services/norms.py`).
+- `pos_item_norm_lines(pos_item_id, line_no, product_id | premix_id, amount, measure_id NULL)` is what a norm is made of: `amount` measures, or base units of the ingredient without a measure (ml for a premix). Existing norms became lines 1:1.
+- `pos_item_components` stays the only thing usage, posting, snapshots and corrections read; it is **recalculated** from the lines when the norm is saved and when a measure or premix it uses changes, in the same transaction. Drafts follow at once; written-off days keep their snapshot (a correction of such a day starts from the snapshot).
+- Every recalculation first takes `pg_advisory_xact_lock` (one key), then locks the affected `pos_items` in id order: norm saves, measure and premix edits never interleave. Posting takes no lock: it reads all components in one statement, which sees the old or the new set.
+- `measures(code, name, kind glass|measure, base_unit, amount NULL)`: glasses are ml (FILL); seeded by 0011 (`services/bar_seed.py`), oz = 30, tsp = 4 g, the rest entered by the owner. `premixes` + `premix_parts(product_id, weight)`: a part = volume × weight / Σweights; parts are active ml products.
+- Never a silent loss of usage: a measure without an amount or an empty premix is refused when saving a norm (422 `measure_unknown` / `premix_empty`); clearing a used measure or emptying a used premix is 409 (`measure_in_use` / `premix_in_use`, with the items). Units must match (422 `unit_mismatch`): a measure in ml only for ml products, g for g. A product in a norm or premix cannot change its base unit.
+- Rounding: each line to 0.001 of the base unit; premix parts may differ from the volume by 0.001.
+- API: `GET/POST /measures`, `PATCH /measures/{id}`, `GET/POST /premixes`, `PUT /premixes/{id}` (read: everyone; write: catalog permission). `PUT /pos-items/{id}` takes `lines` (older clients: `components`, stored as lines without measures).
+- **Wedges:** unit `wedge` (base `pcs` = wedges, size 1) and `products.piece_weight_g` (optional, editable at any time because the base is not grams). Grams are accepted for such a product by that weight; `pcs` is not (a wedge is not a fruit), and `wedge` is not accepted for other products.
 
 **Report** (`sales_imports`):
 - one active report per business day and per content hash — both are unique indexes;

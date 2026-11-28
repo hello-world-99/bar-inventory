@@ -1,3 +1,4 @@
+from app.models.bar import Measure, MeasureKind, NormLine, Premix, PremixPart
 from app.models.catalog import BaseUnit, Category, Location, Product, Unit
 from app.models.inventory import Inventory, InventoryLine, InventoryStatus
 from app.models.sales import PosItem, PosItemComponent, SalesImport, SalesImportLine, SalesImportStatus, SalesImportUsage
@@ -23,8 +24,13 @@ __all__ = [
     "InventoryLine",
     "InventoryStatus",
     "Location",
+    "Measure",
+    "MeasureKind",
+    "NormLine",
     "PosItem",
     "PosItemComponent",
+    "Premix",
+    "PremixPart",
     "Product",
     "Role",
     "SalesImport",

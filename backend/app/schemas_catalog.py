@@ -13,6 +13,7 @@ Barcode = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, 
 Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
 Qty = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=3)]
 Weight = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=1)]
+PieceWeight = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)]  # g in one wedge
 
 
 class ORM(BaseModel):
@@ -81,6 +82,7 @@ class ProductOut(ORM):
     barcode: str | None
     full_weight_g: Decimal | None
     empty_weight_g: Decimal | None
+    piece_weight_g: Decimal | None = None
     is_active: bool
     total_qty_base: Decimal = Decimal("0")
     stock_value: Decimal = Decimal("0")  # current-price valuation (architecture section 4)
@@ -128,6 +130,7 @@ class ProductCreate(BaseModel):
     barcode: Barcode | None = None
     full_weight_g: Weight | None = None
     empty_weight_g: Weight | None = None
+    piece_weight_g: PieceWeight | None = None
 
 
 class ProductUpdate(BaseModel):
@@ -142,6 +145,7 @@ class ProductUpdate(BaseModel):
     barcode: Barcode | None = None
     full_weight_g: Weight | None = None
     empty_weight_g: Weight | None = None
+    piece_weight_g: PieceWeight | None = None
     is_active: bool | None = None
 
 

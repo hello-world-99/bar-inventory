@@ -30,6 +30,8 @@ class PosItem(Base):
     components: Mapped[list["PosItemComponent"]] = relationship(
         back_populates="item", cascade="all, delete-orphan", order_by="PosItemComponent.product_id"
     )
+    # what the norm is made of; the components are recalculated from these (app/services/norms.py)
+    lines: Mapped[list["NormLine"]] = relationship(cascade="all, delete-orphan", order_by="NormLine.line_no")
 
 
 class PosItemComponent(Base):

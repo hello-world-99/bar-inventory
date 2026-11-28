@@ -1,17 +1,19 @@
 import Big from "big.js";
 
-export type Unit = "pcs" | "bottle" | "pack" | "l" | "ml" | "kg" | "g";
+export type Unit = "pcs" | "bottle" | "pack" | "l" | "ml" | "kg" | "g" | "wedge";
 export type BaseUnit = "ml" | "g" | "pcs";
 
 export interface UnitInfo {
   unit: Unit;
   base_unit: BaseUnit;
   unit_size: string; // decimal string, base units per `unit`
+  /** g in one wedge (unit "wedge"): grams can be entered and are shown next to the wedges (reply 123) */
+  piece_weight_g?: string | null;
 }
 
-export const UNITS: Unit[] = ["pcs", "bottle", "pack", "l", "ml", "kg", "g"];
+export const UNITS: Unit[] = ["pcs", "bottle", "pack", "wedge", "l", "ml", "kg", "g"];
 
-export const BASE_OF: Record<Unit, BaseUnit> = { pcs: "pcs", bottle: "ml", pack: "g", l: "ml", ml: "ml", kg: "g", g: "g" };
+export const BASE_OF: Record<Unit, BaseUnit> = { pcs: "pcs", bottle: "ml", pack: "g", l: "ml", ml: "ml", kg: "g", g: "g", wedge: "pcs" };
 
 /** Containers have a per-product size: a bottle of N ml, a pack of N g (mirrors backend CONTAINERS). */
 export const CONTAINERS: Partial<Record<Unit, BaseUnit>> = { bottle: "ml", pack: "g" };
@@ -19,13 +21,18 @@ export const isContainer = (u: Unit) => u in CONTAINERS;
 
 /** The same product measured in its base unit (g, ml, pcs): for small amounts such as norms per portion. */
 export function baseUnitInfo(p: UnitInfo): UnitInfo {
+  if (p.unit === "wedge") return p; // the base of a wedge product is wedges
   return { unit: p.base_unit, base_unit: p.base_unit, unit_size: "1" };
 }
 
-const FIXED: Partial<Record<Unit, number>> = { pcs: 1, l: 1000, ml: 1, kg: 1000, g: 1 };
+/** The unit meaning "base units" of this product when sending a quantity (wedges for a wedge product). */
+export const baseQtyUnit = (p: UnitInfo): Unit => (p.unit === "wedge" ? "wedge" : p.base_unit);
+
+const FIXED: Partial<Record<Unit, number>> = { pcs: 1, l: 1000, ml: 1, kg: 1000, g: 1, wedge: 1 };
 
 /** Units in which a quantity of this product may be entered (mirrors backend app/core/units.py). */
 export function inputUnits(p: UnitInfo): Unit[] {
+  if (p.unit === "wedge") return p.piece_weight_g ? ["wedge", "g"] : ["wedge"]; // a wedge is not a piece
   const metric: Record<BaseUnit, Unit[]> = { ml: ["ml", "l"], g: ["g", "kg"], pcs: ["pcs"] };
   return Array.from(new Set<Unit>([p.unit, ...metric[p.base_unit]]));
 }
@@ -33,6 +40,8 @@ export function inputUnits(p: UnitInfo): Unit[] {
 /** Base units held by one `qtyUnit` of this product. */
 export function factor(qtyUnit: Unit, p: UnitInfo): Big {
   if (qtyUnit === p.unit) return new Big(p.unit_size);
+  if (p.unit === "wedge" && qtyUnit === "g" && p.piece_weight_g) return new Big(1).div(p.piece_weight_g);
+  if (p.unit === "wedge" || qtyUnit === "wedge") throw new Error(`Unit ${qtyUnit} not compatible`);
   if (BASE_OF[qtyUnit] !== p.base_unit || isContainer(qtyUnit)) throw new Error(`Unit ${qtyUnit} not compatible`);
   return new Big(FIXED[qtyUnit]!);
 }
@@ -62,12 +71,17 @@ export interface QtyParts {
  * Human-readable quantity. Partially used bottles are shown as full bottles plus the open one in ml,
  * with the fractional bottle count as an alternative (requirements section 3).
  */
-export function formatQty(qtyBase: string, p: UnitInfo, label: (u: Unit) => string): QtyParts {
+export function formatQty(qtyBase: string, p: UnitInfo, label: (u: Unit, n?: Big) => string): QtyParts {
   const q = new Big(qtyBase);
   const neg = q.lt(0);
   const abs = q.abs();
   const sign = neg ? "−" : "";
   const inner = CONTAINERS[p.unit];
+  if (p.unit === "wedge") {
+    // "12 wedges", with "≈ 96 g" when the weight of a wedge is known
+    const main = `${sign}${plain(abs)} ${label("wedge", abs)}`;
+    return p.piece_weight_g ? { main, alt: `≈ ${sign}${plain(abs.times(p.piece_weight_g), 0)} ${label("g")}` } : { main };
+  }
   if (inner) {
     // bottles: "2 btl + 350 ml" (alt "2.5 btl"); packs: "2 pk + 50 g" (alt "450 g", reply 37)
     const size = new Big(p.unit_size);

@@ -18,7 +18,8 @@
     "catalog": "Catalog",
     "admin": "Administration",
     "sales": "Sales (POS)",
-    "posItems": "POS norms"
+    "posItems": "POS norms",
+    "barMeasures": "Glasses & measures"
   },
   "common": {
     "save": "Save",
@@ -122,7 +123,8 @@
       "l": "l",
       "ml": "ml",
       "kg": "kg",
-      "g": "g"
+      "g": "g",
+      "wedge": "wedges"
     },
     "long": {
       "pcs": "Pieces",
@@ -131,7 +133,8 @@
       "l": "Liters",
       "ml": "Milliliters",
       "kg": "Kilograms",
-      "g": "Grams"
+      "g": "Grams",
+      "wedge": "Wedges (lemon, lime)"
     },
     "one": {
       "pcs": "piece",
@@ -140,7 +143,8 @@
       "l": "liter",
       "ml": "ml",
       "kg": "kg",
-      "g": "g"
+      "g": "g",
+      "wedge": "wedge"
     }
   },
   "categories": {
@@ -184,7 +188,9 @@
       "packSize": "Enter the pack size in grams."
     },
     "summary_one": "{{count}} product",
-    "summary_other": "{{count}} products"
+    "summary_other": "{{count}} products",
+    "pieceWeight": "Weight of a wedge (g)",
+    "pieceWeightHint": "Optional. Lets you count in grams too; can be changed at any time."
   },
   "locations": {
     "new": "New location",
@@ -436,7 +442,13 @@
     "noFileChosen": "No file chosen",
     "recipeAvailable": "Recipe: {{name}}",
     "recipeFound": "The recipe “{{name}}” matches this item.",
-    "useRecipe": "Use the recipe"
+    "useRecipe": "Use the recipe",
+    "ingredientKind": "Ingredient type",
+    "kindProduct": "Product",
+    "kindPremix": "Premix",
+    "qty": "Quantity",
+    "unitOrMeasure": "Unit, glass or measure",
+    "normResult": "Written off per sold unit (saved norm):"
   },
   "history": {
     "title": "Stock by day",
@@ -449,5 +461,31 @@
     "in": "In",
     "out": "Out",
     "balance": "Stock"
+  },
+  "bar": {
+    "explain": "Values used by the POS norms: how much a glass holds when a drink is filled up (FILL), small measures like oz or dash, and premixes. A change recalculates every norm that uses it at once; days already written off keep their numbers.",
+    "glasses": "Glasses",
+    "glassesHint": "ml of mixer when a recipe says FILL.",
+    "measures": "Measures",
+    "measuresHint": "oz, dash, tsp and other small amounts.",
+    "name": "Name",
+    "amount": "Amount",
+    "used": "Used",
+    "usedIn_one": "in {{count}} norm",
+    "usedIn_other": "in {{count}} norms",
+    "unused": "not used yet",
+    "noAmount": "not set",
+    "newName": "New glass or measure",
+    "kind": "Kind",
+    "glass": "Glass",
+    "measure": "Measure",
+    "unit": "Unit",
+    "add": "Add",
+    "premixes": "Premixes",
+    "premixesHint": "A mix made from several bottles, e.g. the long tea mix. A norm uses it like one ingredient (in ml); it is written off from its bottles in this proportion.",
+    "premixEmpty": "Choose its bottles: until then, norms cannot use this premix.",
+    "part": "Part",
+    "addBottle": "Add bottle",
+    "newPremix": "New premix"
   }
 }

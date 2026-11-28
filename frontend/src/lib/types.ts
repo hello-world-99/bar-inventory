@@ -80,6 +80,7 @@ export interface Product {
   barcode: string | null;
   full_weight_g: string | null;
   empty_weight_g: string | null;
+  piece_weight_g?: string | null;
   is_active: boolean;
   total_qty_base: string;
   stock_value: string;
@@ -225,6 +226,7 @@ export interface InventoryLine {
   unit: import("./units").Unit;
   base_unit: import("./units").BaseUnit;
   unit_size: string;
+  piece_weight_g?: string | null;
   product_active: boolean;
   counted_base: string | null;
   counted_at: string | null;
@@ -373,12 +375,49 @@ export interface PosComponent extends UnitInfo {
   qty_base: string;
 }
 
+/** A line of a norm (reply 123): `amount` measures, or base units of the ingredient without a measure. */
+export interface NormLine {
+  product_id: number | null;
+  premix_id: number | null;
+  name: string;
+  base_unit: import("./units").BaseUnit;
+  unit: import("./units").Unit | null;
+  unit_size: string | null;
+  piece_weight_g: string | null;
+  amount: string;
+  measure_id: number | null;
+  measure_name: string | null;
+  measure_amount: string | null;
+}
+
 export interface PosItem {
   id: number;
   code: string;
   name: string;
   not_kitchen: boolean;
+  /** recalculated from the lines: the result, never edited directly */
   components: PosComponent[];
+  lines: NormLine[];
+  updated_at: string;
+}
+
+export interface Measure {
+  id: number;
+  code: string;
+  name: string;
+  kind: "glass" | "measure";
+  base_unit: import("./units").BaseUnit;
+  amount: string | null;
+  used_in: number;
+  updated_at: string;
+}
+
+export interface Premix {
+  id: number;
+  code: string;
+  name: string;
+  parts: { product_id: number; product_name: string; weight: string }[];
+  used_in: number;
   updated_at: string;
 }
 
@@ -387,6 +426,7 @@ export interface RecipeOffer {
   pos_item_id: number;
   code: string;
   recipe: string;
+  lines: NormLine[];
   components: PosComponent[];
 }
 

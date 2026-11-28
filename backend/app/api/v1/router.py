@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, catalog, dashboard, documents, inventories, sales, settings, users
+from app.api.v1 import auth, bar, catalog, dashboard, documents, inventories, sales, settings, users
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
@@ -11,3 +11,4 @@ api_router.include_router(documents.router)
 api_router.include_router(inventories.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(sales.router)
+api_router.include_router(bar.router)

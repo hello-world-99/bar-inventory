@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.units import QTY_QUANT, UnitError, to_base
+from app.core.units import QTY_QUANT, UnitError, to_base_for
 from app.models import (
     DocType,
     Inventory,
@@ -101,7 +101,7 @@ def count_line(
     total = Decimal(0)
     for qty, unit in parts:
         try:
-            total += to_base(qty, unit or p.unit, p.unit, p.base_unit, p.unit_size)
+            total += to_base_for(qty, unit or p.unit, p)
         except UnitError as e:
             raise error(422, str(e), "bad_unit", product_id=p.id) from None
     total = total.quantize(QTY_QUANT)
