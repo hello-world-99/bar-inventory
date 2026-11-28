@@ -38,6 +38,7 @@ from app.schemas_sales import (
     PosLineOut,
     PreparedByIn,
     PostIn,
+    RecipeOffer,
     SalesImportList,
     SalesImportOut,
     SalesImportSummary,
@@ -45,7 +46,7 @@ from app.schemas_sales import (
     UsagePart,
     VoidIn,
 )
-from app.services import sales
+from app.services import recipes, sales
 from app.services.pos_xlsx import MAX_FILE_BYTES, ParseError
 from app.services.posting import current_cost, error
 
@@ -260,18 +261,16 @@ def discard_import(import_id: uuid.UUID, _: Poster, db: DbSession) -> Response:
 
 
 # ------------------------------------------------------------------ norms
+def _component(p: Product, qty_base: Decimal) -> ComponentOut:
+    return ComponentOut(product_id=p.id, product_name=p.name, product_sku=p.sku, unit=p.unit, base_unit=p.base_unit,
+                        unit_size=p.unit_size, is_active=p.is_active, qty_base=qty_base)
+
+
 def _item_out(db: Session, item: PosItem) -> PosItemOut:
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_([c.product_id for c in item.components])))}
     return PosItemOut(
         id=item.id, code=item.code, name=item.name, not_kitchen=item.not_kitchen, updated_at=item.updated_at,
-        components=[
-            ComponentOut(
-                product_id=c.product_id, product_name=products[c.product_id].name, product_sku=products[c.product_id].sku,
-                unit=products[c.product_id].unit, base_unit=products[c.product_id].base_unit,
-                unit_size=products[c.product_id].unit_size, is_active=products[c.product_id].is_active, qty_base=c.qty_base,
-            )
-            for c in item.components
-        ],
+        components=[_component(products[c.product_id], c.qty_base) for c in item.components],
     )
 
 
@@ -279,6 +278,30 @@ def _item_out(db: Session, item: PosItem) -> PosItemOut:
 def list_pos_items(_: Viewer, db: DbSession) -> list[PosItemOut]:
     items = db.scalars(select(PosItem).options(selectinload(PosItem.components)).order_by(PosItem.not_kitchen, func.lower(PosItem.name)))
     return [_item_out(db, i) for i in items]
+
+
+@router.get("/pos-items/recipes", response_model=list[RecipeOffer])
+def recipe_offers(_: Viewer, db: DbSession) -> list[RecipeOffer]:
+    """Recipes offered as norms (reply 122): POS items without a norm whose name matches a complete recipe."""
+    try:
+        lib = recipes.load()
+    except (recipes.RecipeError, ValueError) as e:
+        raise error(503, f"The recipes file is invalid: {e}", "recipes_invalid") from None
+    if lib is None:
+        return []
+    has_norm = select(PosItemComponent.pos_item_id).where(PosItemComponent.pos_item_id == PosItem.id).exists()
+    items = db.scalars(select(PosItem).where(~has_norm).order_by(PosItem.id))
+    products = recipes._products_by_sku(db, {i.sku for i in lib.ingredients.values() if i.sku})
+    out = []
+    for item in items:
+        drink = lib.match(item.name)
+        if drink is None:
+            continue
+        comps, missing = recipes.resolve(db, lib, drink, products)
+        if not missing:
+            out.append(RecipeOffer(pos_item_id=item.id, code=item.code, recipe=drink.name,
+                                   components=[_component(p, q) for p, q in comps]))
+    return out
 
 
 @router.post("/pos-items/not-kitchen", response_model=list[PosItemOut])

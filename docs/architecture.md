@@ -283,7 +283,7 @@ Past documents shown in USD use today's rate; rates by date are not kept.
 
 ## 11. POS sales import (replies 30–52)
 
-The owner uploads the POS daily "sales by item" report (`.xlsx`). The app computes the kitchen usage by norms and writes it off from stock.
+The owner uploads the POS daily "sales by item" report (`.xlsx`). The app computes the kitchen and bar usage by norms and writes it off from stock.
 
 **Parser** (`services/pos_xlsx.py`, standard library only):
 - **Limits on the file:**
@@ -302,13 +302,20 @@ The owner uploads the POS daily "sales by item" report (`.xlsx`). The app comput
 
 **Norms.**
 - `pos_items` + `pos_item_components` are data, edited by an admin (page "POS norms").
-- An item can be marked "not kitchen" (drinks).
+- An item can be marked "no norm" (column `not_kitchen`, name kept from when only the kitchen was tracked): it is never written off.
 - Seeded by migration 0006 with the owner's norms:
   - Fries 350 g, Half Fries 175 g;
   - Fish & Chips 200 g fries + 1 fish;
   - Full wings 400 g, Half wings 200 g;
   - Philly 200 g meat + 1 bun.
 - The burger (175 g fries + 200 g meat + 1 bun) is a one-click preset; its POS code is unknown yet.
+
+**Bar recipes** (reply 122, `services/recipes.py`).
+- Norms are keyed by POS code, but most cocktails have not been sold yet, so the owner's recipes are matched by **name** (case, apostrophes, `&`/`and`, punctuation ignored; other POS spellings as aliases).
+- Data file `app/data/recipes.local.json`, **not in git** (business data, public repository); `RECIPES_FILE` overrides the path, `recipes.example.json` shows the format. Re-read when it changes.
+- Measures in the owner's words (`oz` = 30 ml, `dash`, `tsp`, `lime_wedge`, `fill_<glass>` …), each = an amount in ml / g / pcs; `null` until the owner says. Ingredients point at catalog products by SKU (`null` = brand not chosen yet).
+- `GET /pos-items/recipes` (any role): POS items **without a norm** (also "no norm" ones) whose name matches a recipe that fully resolves: every amount known, every SKU an active product in the same base unit. The norm dialog fills the rows from it; saving is the usual `PUT /pos-items/{id}` (manager), which also clears "no norm". Nothing is applied without that click.
+- `python -m app.cli recipes check | seed`: what each recipe waits for; create the products whose SKU and size are known (no stock, no prices).
 
 **Report** (`sales_imports`):
 - one active report per business day and per content hash — both are unique indexes;

@@ -3,6 +3,8 @@
     python -m app.cli create-admin <username>   # prompts for the password
     python -m app.cli bootstrap                 # creates the first admin from env when no users exist
     python -m app.cli seed-example              # example data: one POS day from the owner's Excel, written off
+    python -m app.cli recipes check             # which bar recipes can be offered as norms, and what is missing
+    python -m app.cli recipes seed              # create the bar products whose SKU and size are known
 """
 
 import getpass
@@ -63,8 +65,34 @@ def main(argv: list[str]) -> None:
 
         with get_sessionmaker()() as db:
             print(seed_example(db))
+    elif argv[:1] == ["recipes"] and argv[1:] in (["check"], ["seed"]):
+        recipes_command(argv[1])
     else:
         sys.exit(__doc__)
+
+
+def recipes_command(cmd: str) -> None:
+    from app.models import PosItem
+    from app.services import recipes
+
+    lib = recipes.load()
+    if lib is None:
+        sys.exit(f"No recipes file at {recipes.recipes_path()}")
+    with get_sessionmaker()() as db:
+        if cmd == "seed":
+            created, skipped = recipes.seed_products(db, lib)
+            db.commit()
+            print(f"created {len(created)} product(s)" + "".join(f"\n  + {c}" for c in created))
+            print(f"skipped {len(skipped)}" + "".join(f"\n  - {s}" for s in skipped))
+            return
+        names = {recipes.normalize(n) for n in db.scalars(select(PosItem.name))}
+        ready = 0
+        for d in lib.drinks:
+            _, missing = recipes.resolve(db, lib, d)
+            ready += not missing
+            seen = "POS" if any(recipes.normalize(n) in names for n in [d.name, *d.aliases]) else "   "
+            print(f"{'OK  ' if not missing else 'WAIT'} {seen} {d.name}" + ("" if not missing else "  <- " + "; ".join(missing)))
+        print(f"{ready} of {len(lib.drinks)} recipes complete (POS = the drink was already sold)")
 
 
 if __name__ == "__main__":

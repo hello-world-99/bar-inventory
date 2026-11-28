@@ -138,6 +138,13 @@ class PosItemOut(BaseModel):
     updated_at: datetime
 
 
+class RecipeOffer(BaseModel):
+    pos_item_id: int
+    code: str
+    recipe: str
+    components: list[ComponentOut]
+
+
 class PosItemIn(BaseModel):
     not_kitchen: bool = False
     components: list[QtyIn] = Field(default_factory=list, max_length=20)

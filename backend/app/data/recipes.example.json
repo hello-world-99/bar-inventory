@@ -1,0 +1,18 @@
+{
+ "_note": "Format of the recipes file (see app/services/recipes.py). The real one is app/data/recipes.local.json, kept out of git. null = not known yet: such a recipe is not offered.",
+ "measures": {
+  "oz": ["ml", 30],
+  "lime_wedge": ["pcs", 0.125],
+  "fill_highball": ["ml", null]
+ },
+ "ingredients": {
+  "vodka": {"name": "Vodka", "sku": "BAR-VODKA", "category": "alcohol", "unit": "bottle", "base_unit": "ml", "size": 700},
+  "ginger_beer": {"name": "Ginger beer", "sku": "BAR-GINGER-BEER", "category": "soft_drinks", "unit": "bottle", "base_unit": "ml", "size": 330},
+  "orange_juice": {"name": "Orange juice", "sku": "BAR-ORANGE-JUICE", "category": "soft_drinks", "unit": "l", "base_unit": "ml", "size": 1000},
+  "lime": {"name": "Lime", "sku": "BAR-LIME", "category": "food_ingredients", "unit": "pcs", "base_unit": "pcs", "size": 1}
+ },
+ "drinks": [
+  {"name": "Vodka Mule", "aliases": ["Vodka mule (glass)"], "parts": [["vodka", "1.5 oz"], ["ginger_beer", "120 ml"], ["lime", "1 lime_wedge"]]},
+  {"name": "Screwdriver", "aliases": [], "parts": [["vodka", "1.5 oz"], ["orange_juice", "fill_highball"]]}
+ ]
+}

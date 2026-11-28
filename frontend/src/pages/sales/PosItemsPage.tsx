@@ -11,7 +11,7 @@ import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
 import type { PosComponent, PosItem } from "@/lib/types";
 import { baseUnitInfo } from "@/lib/units";
-import { NormDialog } from "./NormDialog";
+import { NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
 
 function NormText({ c }: { c: PosComponent }) {
   const qty = useQty();
@@ -23,13 +23,14 @@ function NormText({ c }: { c: PosComponent }) {
   );
 }
 
-/** Kitchen norms per POS item: what one sold unit consumes. */
+/** Norms per POS item (kitchen and bar): what one sold unit consumes. */
 export function PosItemsPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<PosItem | null>(null);
   const q = useQuery({ queryKey: ["pos-items"], queryFn: () => api<PosItem[]>("/pos-items") });
+  const offers = useRecipeOffers();
 
   const columns = useMemo<ColumnDef<PosItem>[]>(
     () => [
@@ -42,8 +43,13 @@ export function PosItemsPage() {
         accessorFn: (i) => i.components.map((c) => c.product_name).join(" "),
         cell: ({ row }) => {
           const i = row.original;
-          if (i.not_kitchen) return <Badge>{t("sales.notKitchen")}</Badge>;
-          if (!i.components.length) return <Badge tone="amber">{t("sales.noNorm")}</Badge>;
+          if (!i.components.length)
+            return (
+              <span className="flex flex-wrap gap-1">
+                {i.not_kitchen ? <Badge>{t("sales.notKitchen")}</Badge> : <Badge tone="amber">{t("sales.noNorm")}</Badge>}
+                <RecipeHint offer={offers.get(i.id)} />
+              </span>
+            );
           return (
             <ul className="space-y-0.5">
               {i.components.map((c) => (
@@ -56,7 +62,7 @@ export function PosItemsPage() {
         },
       },
     ],
-    [t],
+    [t, offers],
   );
 
   return (

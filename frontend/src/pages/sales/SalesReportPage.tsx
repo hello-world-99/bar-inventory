@@ -15,7 +15,7 @@ import type { PosLine, SalesImport, SalesImportStatus, SalesWarning, UsageItem }
 import { baseUnitInfo, plain } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 import { DocumentView } from "../documents/DocumentView";
-import { NormDialog } from "./NormDialog";
+import { NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
 
 const LOCATION_KEY = "bar-inventory.sales-location";
 
@@ -204,6 +204,7 @@ function UnmappedBlock({ lines, report }: { lines: PosLine[]; report: SalesImpor
     },
   });
   const ids = lines.map((l) => l.pos_item_id).filter((x): x is number => x !== null);
+  const offers = useRecipeOffers();
   return (
     <Card className="mb-4 border-amber-300 bg-amber-50 p-4">
       <h2 className="font-semibold text-amber-900">{t("sales.unmappedTitle", { count: lines.length })}</h2>
@@ -250,7 +251,8 @@ function UnmappedBlock({ lines, report }: { lines: PosLine[]; report: SalesImpor
                   </td>
                 )}
                 <td className="py-1.5">
-                  {l.name} <span className="text-xs text-zinc-500">{l.code}</span>
+                  {l.name} <span className="text-xs text-zinc-500">{l.code}</span>{" "}
+                  {l.pos_item_id !== null && <RecipeHint offer={offers.get(l.pos_item_id)} />}
                 </td>
                 <td className="py-1.5 text-right">{new Big(l.qty).toString()}</td>
                 {admin && (
@@ -407,6 +409,7 @@ export function SalesReportPage() {
   const [editing, setEditing] = useState<PosLine | null>(null);
   const [edits, setEdits] = useState<Record<number, UsageEdit>>({});
   const cur = useCurrency();
+  const offers = useRecipeOffers();
   const loc = locationId !== null && locations.some((l) => l.id === locationId) ? locationId : null;
   const q = useQuery({
     queryKey: ["sales-import", id, loc],
@@ -573,7 +576,8 @@ export function SalesReportPage() {
             {r.not_kitchen.map((l) => (
               <li key={l.code} className="flex justify-between gap-2">
                 <span>
-                  {l.name} <span className="text-xs text-zinc-500">{l.code}</span>
+                  {l.name} <span className="text-xs text-zinc-500">{l.code}</span>{" "}
+                  {l.pos_item_id !== null && <RecipeHint offer={offers.get(l.pos_item_id)} />}
                 </span>
                 <span className="flex items-center gap-2">
                   {new Big(l.qty).toString()}

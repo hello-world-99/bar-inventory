@@ -1,14 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Big from "big.js";
-import { Plus, Trash2 } from "lucide-react";
+import { GlassWater, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/Modal";
 import { ProductPicker, QtyField, useActiveProducts } from "@/components/pickers";
-import { Alert, Button } from "@/components/ui";
+import { Alert, Badge, Button } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
-import type { PosItem } from "@/lib/types";
+import type { PosItem, RecipeOffer } from "@/lib/types";
 import { plain, type Unit } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 
@@ -23,6 +23,18 @@ interface Row {
 const PRESETS: { key: string; parts: { sku: string; qty: string; unit: Unit }[] }[] = [
   { key: "burger", parts: [{ sku: "KIT-FRIES", qty: "175", unit: "g" }, { sku: "KIT-BURGER-MEAT", qty: "200", unit: "g" }, { sku: "KIT-BURGER-BUN", qty: "1", unit: "pcs" }] },
 ];
+
+/** Recipes from the owner's file offered as norms, by POS item id (reply 122). Never applied without a click. */
+export function useRecipeOffers() {
+  const q = useQuery({ queryKey: ["pos-items", "recipes"], queryFn: () => api<RecipeOffer[]>("/pos-items/recipes"), staleTime: 60_000 });
+  return new Map((q.data ?? []).map((o) => [o.pos_item_id, o]));
+}
+
+/** "Recipe: Moscow Mule" next to an item that has no norm yet but a matching recipe. */
+export function RecipeHint({ offer }: { offer?: RecipeOffer }) {
+  const { t } = useTranslation();
+  return offer ? <Badge tone="green">{t("sales.recipeAvailable", { name: offer.recipe })}</Badge> : null;
+}
 
 /** What one sold unit of a POS item consumes. `item` may come from a report (only id/code/name known). */
 export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code" | "name"> & Partial<PosItem>; onClose: () => void }) {
@@ -50,6 +62,11 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
       onClose();
     },
   });
+  const offer = useRecipeOffers().get(item.id);
+  const applyOffer = (o: RecipeOffer) => {
+    setRows(o.components.map((c) => ({ key: uuidv4(), product_id: c.product_id, qty: plain(new Big(c.qty_base)), qty_unit: c.base_unit })));
+    setNotKitchen(false);
+  };
   const presets = PRESETS.filter((p) => p.parts.every((x) => products.some((pr) => pr.sku === x.sku)));
   const applyPreset = (key: string) => {
     const preset = PRESETS.find((p) => p.key === key)!;
@@ -65,6 +82,14 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
     <Modal title={t("sales.normTitle", { name: item.name, code: item.code })} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-4 text-sm">
         <p className="text-zinc-600">{t("sales.normExplain")}</p>
+        {offer && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+            <span className="text-emerald-900">{t("sales.recipeFound", { name: offer.recipe })}</span>
+            <Button type="button" variant="secondary" onClick={() => applyOffer(offer)}>
+              <GlassWater className="h-4 w-4" /> {t("sales.useRecipe")}
+            </Button>
+          </div>
+        )}
         <label className="flex items-center gap-2">
           <input type="checkbox" className="h-4 w-4" checked={notKitchen} onChange={(e) => setNotKitchen(e.target.checked)} />
           {t("sales.notKitchenLabel")}

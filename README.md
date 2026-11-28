@@ -1,6 +1,6 @@
 # Bar Inventory
 
-Web application for stock control and inventory counts in a small bar: products, storage locations, deliveries, write-offs, transfers, inventory counts, daily POS sales import with kitchen norms, a stock chart per product and a full movement journal. Quantities only: no prices are shown.
+Web application for stock control and inventory counts in a small bar: products, storage locations, deliveries, write-offs, transfers, inventory counts, daily POS sales import with kitchen and bar norms, a stock chart per product and a full movement journal. Quantities only: no prices are shown.
 
 - Requirements: [`docs/requirements.md`](docs/requirements.md) (English translation; the owner's original is [`docs/requirements.ru.md`](docs/requirements.ru.md))
 - Architecture and agreed design decisions: [`docs/architecture.md`](docs/architecture.md)
@@ -71,16 +71,17 @@ docker compose up -d --build
 
 On first start the backend creates the administrator from `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` if no users exist. Alternatively: `docker compose exec backend python -m app.cli create-admin <username>`.
 
-## Daily POS sales (kitchen usage)
+## Daily POS sales (kitchen and bar usage)
 
-**Sales (POS)** in the menu: upload the POS "sales by item" report (`.xlsx`, exactly as exported) and choose its business day. The app computes the kitchen usage (fries, wings, fish, meat packs, buns) by the norms on the **POS norms** page and writes it off with **Write off from stock**. The write-off is dated at the start of that business day.
+**Sales (POS)** in the menu: upload the POS "sales by item" report (`.xlsx`, exactly as exported) and choose its business day. The app computes the usage (fries, wings, meat packs, buns; spirits, mixers, limes for cocktails) by the norms on the **POS norms** page and writes it off with **Write off from stock**. The write-off is dated at the start of that business day.
 
 - **Upload each day's report before you complete a night count.** A count completed after the sales already contains them. The app then refuses to write those sales off, because they would be counted twice. Mark such a report as covered by that inventory instead. The count's completion dialog lists the days not written off yet.
 - `business_day_starts_at` in Settings must lie between closing and the next opening (e.g. 06:00). A count made after midnight then still belongs to the same day.
 - Before writing off, the used quantity (in g, ml or pcs) of each product can be corrected right in the report; the stock "after" is recalculated at once, and a correction shows up in the breakdown as "Manual correction". A written-off day can be corrected later too, also after an inventory.
 - **Stock never goes below zero.** A day that sells more than the shelf has is refused with the product and the missing quantity: record the missing delivery or count the stock first.
 - Products at or below their minimum stock (total over all places) are shown in red: in the report, on Stock and Products, and on the dashboard. Set the minimum in the product card.
-- Items without a norm are listed on top of the report. An administrator sets a norm (there is a one-click burger preset) or marks drinks as "not kitchen". Changing a norm does not change reports already written off.
+- Items without a norm are listed on top of the report. A manager or administrator sets a norm (there is a one-click burger preset) or marks items that use nothing tracked as "no norm". Changing a norm does not change reports already written off.
+- **Cocktail recipes** are matched by name: when an item without a norm has a recipe of the same name, the report and the POS norms page show "Recipe: …" and the norm dialog applies it with one click (never on its own). The recipes are the bar's own data and are kept out of this public repository: `backend/app/data/recipes.local.json` (git-ignored; the format is in `recipes.example.json`). A recipe is offered only when every amount is known and every ingredient is a product of the catalog. `docker compose exec backend python -m app.cli recipes check` lists what each recipe still waits for; `recipes seed` creates the bar products whose SKU and bottle size are known.
 - A day can be written off only once, and the same sales cannot be uploaded under two dates. To redo a day, an administrator uses **Void & re-import**: the write-off is reversed.
 
 Meat is counted in **packs** of 200 g, converted to grams: a count can be entered as "2 packs + 50 g". The pack size of a product is fixed after its first delivery or count; a pack of another size is a new product.

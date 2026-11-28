@@ -382,6 +382,14 @@ export interface PosItem {
   updated_at: string;
 }
 
+/** A recipe offered as the norm of a POS item without one, matched by name (reply 122). */
+export interface RecipeOffer {
+  pos_item_id: number;
+  code: string;
+  recipe: string;
+  components: PosComponent[];
+}
+
 export interface PendingDays {
   location_id: number;
   last_imported: string | null;
