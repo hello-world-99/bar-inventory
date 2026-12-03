@@ -68,3 +68,47 @@ def test_low_at_location_flags_product_and_dashboard(client, admin_h, staff_h, w
     client.patch(f"{P}/locations/{world['bar']}", json={"is_active": False}, headers=admin_h)  # inactive: never flagged
     client.patch(f"{P}/products/{v}", json={"location_mins": [{"location_id": world["bar"], "min_stock_base": "9000"}]}, headers=admin_h)
     assert client.get(f"{P}/dashboard", headers=staff_h).json()["low_at_location_count"] == 0
+
+
+# ----------------------------------------------------------------- usage (items 6 and 7, reply 141 variant A)
+from tests.test_sales import FULL_STOCK, REFERENCE, kitchen, post, stock_up, upload  # noqa: E402, F401  (fixture)
+
+
+def _wo(client, h, k, sku, qty, unit=None):
+    line = {"product_id": k[sku], "location_id": k["loc"], "qty": str(qty)} | ({"qty_unit": unit} if unit else {})
+    r = client.post(f"{P}/write-offs", json={"id": str(__import__("uuid").uuid4()), "reason": "breakage", "lines": [line]}, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_usage_fact_against_ideal_and_running_out_by_area(client, admin_h, staff_h, kitchen):
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    rep = upload(client, staff_h).json()
+    assert post(client, staff_h, rep, kitchen["loc"], acknowledge_unmapped=True).status_code == 200  # ideal = REFERENCE
+    _wo(client, admin_h, kitchen, "KIT-FRIES", 100, "g")  # breakage: fact only
+    _wo(client, admin_h, kitchen, "KIT-FISH", 15)  # fish: 20 - 4 - 15 = 1 left
+    undone = _wo(client, admin_h, kitchen, "KIT-PHILLY-BUN", 3)
+    r = client.post(f"{P}/documents/{undone}/reverse", json={"id": str(__import__("uuid").uuid4())}, headers=admin_h)
+    assert r.status_code == 201, r.text  # reversed: no usage
+
+    d = client.get(f"{P}/dashboard", headers=staff_h).json()
+    assert (d["usage_days"], d["forecast_days"]) == (7, 14)
+    assert d["usage"]["bar"] == {"top": [], "running_out": []}
+    top = {x["sku"]: (Decimal(x["fact_base"]), Decimal(x["ideal_base"])) for x in d["usage"]["kitchen"]["top"]}
+    assert top["KIT-FRIES"] == (Decimal(2125), REFERENCE["KIT-FRIES"])
+    assert top["KIT-FISH"] == (Decimal(19), Decimal(4))
+    assert top["KIT-PHILLY-BUN"] == (Decimal(2), Decimal(2))
+    assert top["KIT-WINGS"] == (REFERENCE["KIT-WINGS"], REFERENCE["KIT-WINGS"])
+
+    out = d["usage"]["kitchen"]["running_out"]
+    assert out[0]["sku"] == "KIT-FISH" and Decimal(out[0]["days_left"]) == Decimal("0.7")  # 1 / (19 / 14)
+    assert all(x["days_left"] is None or Decimal(x["days_left"]) < 7 or x["is_low"] for x in out)
+
+    # a category moved to the bar moves its products; an area of none leaves them out
+    cat = next(c for c in client.get(f"{P}/categories", headers=admin_h).json() if c["code"] == "kitchen")["id"]
+    client.patch(f"{P}/categories/{cat}", json={"area": "bar"}, headers=admin_h)
+    d = client.get(f"{P}/dashboard", headers=staff_h).json()
+    assert d["usage"]["kitchen"]["top"] == [] and len(d["usage"]["bar"]["top"]) == len(top)
+    client.patch(f"{P}/categories/{cat}", json={"area": None}, headers=admin_h)
+    d = client.get(f"{P}/dashboard", headers=staff_h).json()
+    assert d["usage"]["kitchen"]["top"] == d["usage"]["bar"]["top"] == []

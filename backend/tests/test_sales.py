@@ -76,6 +76,7 @@ def rexport(data: bytes, created: str) -> bytes:
 def kitchen(engine, client, admin_h):
     with engine.begin() as conn:
         kitchen_seed.seed(conn)
+        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
     loc = client.post(f"{P}/locations", json={"name": "Kitchen"}, headers=admin_h).json()["id"]
     with engine.connect() as conn:
         skus = dict(conn.execute(text("SELECT sku, id FROM products WHERE sku LIKE 'KIT-%'")).all())
@@ -437,6 +438,7 @@ def test_seed_skips_norms_for_products_in_other_units(engine, admin):
         conn.execute(text("INSERT INTO products (name, sku, category_id, unit, base_unit, unit_size) "
                           "VALUES ('Fries', 'KIT-FRIES', (SELECT id FROM categories LIMIT 1), 'pcs', 'pcs', 1)"))
         kitchen_seed.seed(conn)
+        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
         norms = dict(conn.execute(text("SELECT i.code, count(c.product_id) FROM pos_items i LEFT JOIN pos_item_components c ON c.pos_item_id = i.id GROUP BY i.code")).all())
     assert norms["001783"] == 0 and norms["001779"] == 0  # fries kept in pieces: no norm rather than 350 pieces
     assert norms["001782"] == 1 and norms["001981"] == 2
@@ -483,6 +485,7 @@ def test_example_data_runs_the_real_flow_once(engine, db, admin, client, admin_h
 
     with engine.begin() as conn:
         kitchen_seed.seed(conn)
+        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
     msg = seed_example(db)
     assert "written off (posted)" in msg
     imports = client.get(f"{P}/sales-imports", headers=admin_h).json()["items"]

@@ -284,6 +284,31 @@ export interface LowAtLocationItem extends LowStockItem {
   location_name: string;
 }
 
+/** Usage over usage_days: fact = what left the stock (POS, manual write-offs, count shortages); ideal = POS by norms. */
+export interface UsageItem extends UnitInfo {
+  product_id: number;
+  name: string;
+  sku: string;
+  fact_base: string;
+  ideal_base: string;
+}
+
+/** Stock against the average fact usage over forecast_days; days_left null = no usage. */
+export interface RunOutItem extends UnitInfo {
+  product_id: number;
+  name: string;
+  sku: string;
+  total_qty_base: string;
+  daily_base: string;
+  days_left: string | null;
+  is_low: boolean;
+}
+
+export interface AreaUsage {
+  top: UsageItem[];
+  running_out: RunOutItem[];
+}
+
 export interface LocationValue {
   location_id: number;
   name: string;
@@ -303,6 +328,9 @@ export interface Dashboard {
   low_stock: LowStockItem[];
   low_at_location_count: number;
   low_at_location: LowAtLocationItem[];
+  usage_days: number;
+  forecast_days: number;
+  usage: Record<CategoryArea, AreaUsage>;
   counts_in_progress: number;
   recent_activity: DocSummary[];
   recent_inventories: Inventory[];

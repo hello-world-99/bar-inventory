@@ -29,11 +29,11 @@ from app.models import Role, User  # noqa: E402
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRESERVED_TABLES = {"alembic_version", "settings"}
-# Re-created after every test because TRUNCATE wipes the rows seeded by migration 0002.
+# Re-created after every test because TRUNCATE wipes the rows seeded by migration 0002 (areas: migration 0012).
 SEED_CATEGORIES_SQL = (
-    "INSERT INTO categories (code, name) VALUES "
-    "('alcohol','Alcohol'),('soft_drinks','Soft drinks'),('food_ingredients','Food & ingredients'),"
-    "('supplies','Supplies'),('other','Other')"
+    "INSERT INTO categories (code, name, area) VALUES "
+    "('alcohol','Alcohol','bar'),('soft_drinks','Soft drinks','bar'),('food_ingredients','Food & ingredients','kitchen'),"
+    "('supplies','Supplies',NULL),('other','Other',NULL)"
 )
 
 

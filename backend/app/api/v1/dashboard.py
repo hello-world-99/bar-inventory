@@ -12,8 +12,13 @@ from app.api.deps import DbSession, require
 from app.api.v1.documents import list_documents
 from app.api.v1.inventories import InventoryOut, list_inventories
 from app.core.permissions import Perm
-from app.models import Inventory, InventoryStatus, Location, Product, ProductLocationMin, StockBalance, Unit, User
+from app.models import Category, CategoryArea, Inventory, InventoryStatus, Location, Product, ProductLocationMin, StockBalance, Unit, User
 from app.schemas_docs import DocSummary
+from app.services import usage as usage_service
+
+USAGE_DAYS = 7  # top usage: fact against ideal (item 6)
+FORECAST_DAYS = 14  # average daily usage for "lasts N days" (item 7): a week is too noisy (weekends)
+TOP = 8
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -36,6 +41,40 @@ class LowAtLocationItem(LowStockItem):
     location_name: str
 
 
+class UsageItem(BaseModel):
+    """Usage of one product over USAGE_DAYS (owner, reply 141, variant A): fact = what really left the stock
+    (POS and manual write-offs, count shortages); ideal = POS reports by the norms. fact - ideal = losses."""
+
+    product_id: int
+    name: str
+    sku: str
+    unit: Unit
+    base_unit: str
+    unit_size: Decimal
+    fact_base: Decimal
+    ideal_base: Decimal
+
+
+class RunOutItem(BaseModel):
+    """How long the stock lasts at the average fact usage over FORECAST_DAYS; days_left None = no usage."""
+
+    product_id: int
+    name: str
+    sku: str
+    unit: Unit
+    base_unit: str
+    unit_size: Decimal
+    total_qty_base: Decimal
+    daily_base: Decimal
+    days_left: Decimal | None
+    is_low: bool
+
+
+class AreaUsage(BaseModel):
+    top: list[UsageItem]
+    running_out: list[RunOutItem]  # low (any minimum) or lasting less than USAGE_DAYS, soonest first
+
+
 class LocationValue(BaseModel):
     location_id: int
     name: str
@@ -55,6 +94,9 @@ class Dashboard(BaseModel):
     low_stock: list[LowStockItem]  # against the overall minimum, summed over locations
     low_at_location_count: int
     low_at_location: list[LowAtLocationItem]  # against per-location minimums, worst first
+    usage_days: int
+    forecast_days: int
+    usage: dict[CategoryArea, AreaUsage]  # kitchen and bar separately, by the category's area (items 6, 7)
     counts_in_progress: int  # inventories not yet completed or cancelled (owner's item 3, reply 135)
     recent_activity: list[DocSummary]  # latest documents of every type, replaces separate deliveries/write-offs (item 8)
     recent_inventories: list[InventoryOut]
@@ -105,6 +147,8 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         .order_by(Location.is_active.desc(), func.lower(Location.name))
     ).all()
 
+    usage = _area_usage(db, {p.id for p, _ in low_rows} | {r[0].id for r in low_loc_rows})
+
     return Dashboard(
         product_count=product_count,
         location_count=location_count,
@@ -124,7 +168,38 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
                               total_qty_base=Decimal(q), min_stock_base=m, location_id=li, location_name=ln)
             for p, li, ln, q, m in low_loc_rows[:10]
         ],
+        usage_days=USAGE_DAYS,
+        forecast_days=FORECAST_DAYS,
+        usage=usage,
         counts_in_progress=in_progress,
         recent_activity=list_documents(user, db, limit=8).items,
         recent_inventories=list_inventories(user, db, limit=5, exclude_cancelled=True),
     )
+
+
+def _area_usage(db, low_ids: set[int]) -> dict[CategoryArea, AreaUsage]:
+    week = usage_service.fact_and_ideal(db, USAGE_DAYS)
+    longer = usage_service.fact_and_ideal(db, FORECAST_DAYS)
+    totals = dict(db.execute(select(StockBalance.product_id, func.sum(StockBalance.qty_base)).group_by(StockBalance.product_id)).all())
+    rows = db.execute(
+        select(Product, Category.area).join(Category, Category.id == Product.category_id).where(Product.is_active, Category.area.is_not(None))
+    ).all()
+    out = {a: AreaUsage(top=[], running_out=[]) for a in CategoryArea}
+    for p, area in rows:
+        unit = {"product_id": p.id, "name": p.name, "sku": p.sku, "unit": p.unit, "base_unit": p.base_unit.value, "unit_size": p.unit_size}
+        fact, ideal = week.get(p.id, (Decimal(0), Decimal(0)))
+        if fact or ideal:
+            out[area].top.append(UsageItem(**unit, fact_base=fact, ideal_base=ideal))
+        stock = Decimal(totals.get(p.id) or 0)
+        daily = max(longer.get(p.id, (Decimal(0), Decimal(0)))[0], Decimal(0)) / FORECAST_DAYS
+        days_left = (max(stock, Decimal(0)) / daily).quantize(Decimal("0.1")) if daily > 0 else None
+        low = p.id in low_ids
+        if low or (days_left is not None and days_left < USAGE_DAYS):
+            out[area].running_out.append(RunOutItem(**unit, total_qty_base=stock, daily_base=daily.quantize(Decimal("0.001")),
+                                                    days_left=days_left, is_low=low))
+    for a in out.values():
+        a.top.sort(key=lambda x: (-x.fact_base / x.unit_size, -x.ideal_base / x.unit_size, x.name.lower()))  # in bottles, kg, pcs: ml and pcs don't compare
+        a.top = a.top[:TOP]
+        a.running_out.sort(key=lambda x: (x.days_left is None, x.days_left or 0, x.name.lower()))
+        a.running_out = a.running_out[:TOP]
+    return out

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import Big from "big.js";
 import { AlertTriangle, ArrowLeftRight, ChevronRight, ClipboardCheck, PackageMinus, PackagePlus, Receipt, Undo2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +8,7 @@ import { Alert, Badge, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
-import type { Dashboard, DocSummary, DocType } from "@/lib/types";
+import type { AreaUsage, CategoryArea, Dashboard, DocSummary, DocType } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
@@ -125,9 +126,9 @@ export function DashboardPage() {
               )}
             </Section>
 
-            <Section title={t("dashboard.recentActivity")} link={{ to: "/journal", label: t("dashboard.openAll") }} className="2xl:col-span-2">
-              <DocList docs={d.recent_activity} onOpen={setOpenDoc} />
-            </Section>
+            {(["kitchen", "bar"] as CategoryArea[]).map((area) => (
+              <AreaCard key={area} area={area} data={d.usage[area]} usageDays={d.usage_days} forecastDays={d.forecast_days} />
+            ))}
 
             <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
               {d.recent_inventories.length === 0 ? (
@@ -155,11 +156,73 @@ export function DashboardPage() {
                 </Rows>
               )}
             </Section>
+
+            <Section title={t("dashboard.recentActivity")} link={{ to: "/journal", label: t("dashboard.openAll") }} className="md:col-span-2">
+              <DocList docs={d.recent_activity} onOpen={setOpenDoc} />
+            </Section>
           </div>
         </div>
       )}
       {openDoc && <DocumentView id={openDoc} onClose={() => setOpenDoc(null)} />}
     </>
+  );
+}
+
+/** Kitchen or bar (category area): fact against ideal usage, then what runs out first (owner's items 6 and 7, reply 141). */
+function AreaCard({ area, data, usageDays, forecastDays }: { area: CategoryArea; data: AreaUsage; usageDays: number; forecastDays: number }) {
+  const { t } = useTranslation();
+  const qty = useQty();
+  return (
+    <Section title={t(`products.areas.${area}`)} link={{ to: "/products", label: t("dashboard.openProducts") }}>
+      <SubHead title={t("dashboard.usage", { days: usageDays })} right={t("dashboard.factIdeal")} hint={t("dashboard.factIdealHint")} />
+      {data.top.length === 0 ? (
+        <Empty>{t("dashboard.noUsage")}</Empty>
+      ) : (
+        <Rows>
+          {data.top.map((p) => {
+            const over = new Big(p.fact_base).minus(p.ideal_base);
+            return (
+              <li key={p.product_id} className="flex items-baseline justify-between gap-2 py-1.5">
+                <span className="min-w-0 truncate" title={`${p.name} · ${p.sku}`}>
+                  {p.name}
+                </span>
+                <span className="shrink-0 tabular-nums" title={over.gt(0) ? t("dashboard.loss", { qty: qty(over.toString(), p).main }) : undefined}>
+                  <span className={cn("font-semibold", over.gt(0) && "text-amber-700")}>{qty(p.fact_base, p).main}</span>
+                  <span className="text-xs text-zinc-500"> / {qty(p.ideal_base, p).main}</span>
+                </span>
+              </li>
+            );
+          })}
+        </Rows>
+      )}
+      <SubHead title={t("dashboard.runningOut", { days: forecastDays })} hint={t("dashboard.runningOutHint", { days: usageDays })} />
+      {data.running_out.length === 0 ? (
+        <Empty>{t("dashboard.nothingRunsOut", { days: usageDays })}</Empty>
+      ) : (
+        <Rows>
+          {data.running_out.map((p) => (
+            <li key={p.product_id} className="flex items-baseline justify-between gap-2 py-1.5">
+              <span className={cn("min-w-0 truncate", p.is_low && "text-red-700")} title={`${p.name} · ${p.sku}`}>
+                {p.name}
+              </span>
+              <span className="shrink-0 tabular-nums">
+                <span className="text-xs text-zinc-500">{qty(p.total_qty_base, p).main} · </span>
+                <span className={cn("font-semibold", p.is_low && "text-red-700")}>{p.days_left === null ? "—" : t("dashboard.daysLeft", { days: p.days_left })}</span>
+              </span>
+            </li>
+          ))}
+        </Rows>
+      )}
+    </Section>
+  );
+}
+
+function SubHead({ title, right, hint }: { title: string; right?: string; hint?: string }) {
+  return (
+    <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] font-medium uppercase tracking-wide text-zinc-400" title={hint}>
+      <span className="truncate">{title}</span>
+      {right && <span className="shrink-0 normal-case">{right}</span>}
+    </div>
   );
 }
 
