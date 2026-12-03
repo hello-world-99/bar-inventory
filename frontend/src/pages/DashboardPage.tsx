@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
-import { Alert, Badge, Card, cn, PageHeader } from "@/components/ui";
+import { Alert, Badge, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
@@ -12,7 +12,13 @@ import type { Dashboard, DocSummary } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
-/** Requirements 2.1: positions, stock value, current stock, low stock, recent deliveries and write-offs, recent counts. */
+/** Short date and time for one-line rows: "Dec 3, 14:30". */
+const SHORT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+/**
+ * Requirements 2.1: positions, current stock by location, low stock, recent deliveries and write-offs, recent counts.
+ * Compact layout: one strip of tiles, then four dense lists side by side on wide screens, one line per row.
+ */
 export function DashboardPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
@@ -24,69 +30,60 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader title={t("dashboard.title")} />
+      <h1 className="mb-3 text-xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
       {q.error && <Alert>{errorMessage(q.error, t)}</Alert>}
       {!d ? (
         !q.error && <p className="text-sm text-zinc-500">{t("common.loading")}</p>
       ) : (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3">
-            <Stat
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <Tile
               label={t("dashboard.products")}
               value={String(d.product_count)}
               hint={t("dashboard.inStock", { count: d.in_stock_count })}
               to="/products"
             />
-            <Stat
+            <Tile
               label={t("dashboard.lowStock")}
               value={String(d.low_stock_count)}
               hint={d.low_stock_count ? t("dashboard.lowStockHint") : t("dashboard.allAboveMin")}
               warn={d.low_stock_count > 0}
+              to="/products"
             />
+            {d.by_location.map((l) => (
+              <Tile
+                key={l.location_id}
+                label={l.name}
+                value={String(l.product_count)}
+                hint={l.is_active ? t("dashboard.atLocation") : t("common.inactive")}
+                title={t("dashboard.byLocation")}
+                to="/stock"
+                muted={!l.is_active}
+              />
+            ))}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Section title={t("dashboard.byLocation")} link={{ to: "/stock", label: t("dashboard.openStock") }}>
-              {d.by_location.length === 0 ? (
-                <Empty>{t("stock.empty")}</Empty>
-              ) : (
-                <ul className="divide-y divide-zinc-100">
-                  {d.by_location.map((l) => (
-                    <li key={l.location_id} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-medium">{l.name}</span>
-                          {!l.is_active && <Badge>{t("common.inactive")}</Badge>}
-                        </div>
-                        <div className="text-xs text-zinc-500">{t("dashboard.positions", { count: l.product_count })}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-
-            <Section title={t("dashboard.lowStock")} link={{ to: "/products", label: t("dashboard.openProducts") }}>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <Section title={t("dashboard.lowStock")} count={d.low_stock_count} link={{ to: "/products", label: t("dashboard.openProducts") }}>
               {d.low_stock.length === 0 ? (
                 <Empty>{t("dashboard.allAboveMin")}</Empty>
               ) : (
-                <ul className="divide-y divide-zinc-100">
+                <Rows>
                   {d.low_stock.map((p) => (
-                    <li key={p.product_id} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{p.name}</div>
-                        <div className="text-xs text-zinc-500">{p.sku}</div>
-                      </div>
-                      <div className="text-right text-sm tabular-nums">
-                        <div className="font-semibold text-red-700">{qty(p.total_qty_base, p).main}</div>
-                        <div className="text-xs text-zinc-500">{t("dashboard.min", { qty: qty(p.min_stock_base, p).main })}</div>
-                      </div>
+                    <li key={p.product_id} className="flex items-baseline justify-between gap-2 py-1.5">
+                      <span className="min-w-0 truncate" title={`${p.name} · ${p.sku}`}>
+                        {p.name} <span className="text-xs text-zinc-400">{p.sku}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        <span className="font-semibold text-red-700">{qty(p.total_qty_base, p).main}</span>
+                        <span className="text-xs text-zinc-500"> / {t("dashboard.min", { qty: qty(p.min_stock_base, p).main })}</span>
+                      </span>
                     </li>
                   ))}
                   {d.low_stock_count > d.low_stock.length && (
-                    <li className="pt-2.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_stock_count - d.low_stock.length })}</li>
+                    <li className="py-1.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_stock_count - d.low_stock.length })}</li>
                   )}
-                </ul>
+                </Rows>
               )}
             </Section>
 
@@ -97,33 +94,34 @@ export function DashboardPage() {
             <Section title={t("dashboard.recentWriteOffs")} link={can("manual_write_off") ? { to: "/write-offs", label: t("dashboard.openAll") } : undefined}>
               <DocList docs={d.recent_write_offs} onOpen={setOpenDoc} detail={(x) => (x.reason ? t(`reasons.${x.reason}`) : x.comment)} />
             </Section>
-          </div>
 
-          <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
-            {d.recent_inventories.length === 0 ? (
-              <Empty>{t("inventory.empty")}</Empty>
-            ) : (
-              <ul className="divide-y divide-zinc-100">
-                {d.recent_inventories.map((inv) => (
-                  <li key={inv.id}>
-                    <Link to={`/inventory/${inv.id}`} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-zinc-50">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium">{inv.location_name}</span>
+            <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
+              {d.recent_inventories.length === 0 ? (
+                <Empty>{t("inventory.empty")}</Empty>
+              ) : (
+                <Rows>
+                  {d.recent_inventories.map((inv) => (
+                    <li key={inv.id}>
+                      <Link to={`/inventory/${inv.id}`} className="-mx-1.5 flex items-center justify-between gap-2 rounded-md px-1.5 py-1.5 hover:bg-zinc-50">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate">{inv.location_name}</span>
                           <Badge tone={statusTone(inv.status)}>{t(`inventory.status.${inv.status}`)}</Badge>
-                        </div>
-                        <div className="text-xs text-zinc-500">
+                        </span>
+                        <span
+                          className="shrink-0 truncate text-xs text-zinc-500 tabular-nums"
+                          title={inv.status === "in_progress" ? undefined : `${dt(inv.closed_at ?? inv.started_at)} · ${inv.closed_by_name ?? ""}`}
+                        >
                           {inv.status === "in_progress"
                             ? t("inventory.progress", { counted: inv.counted_count, total: inv.line_count })
-                            : `${dt(inv.closed_at ?? inv.started_at)} · ${inv.closed_by_name ?? ""}`}
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+                            : [dt(inv.closed_at ?? inv.started_at, SHORT), inv.closed_by_name].filter(Boolean).join(" · ")}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </Rows>
+              )}
+            </Section>
+          </div>
         </div>
       )}
       {openDoc && <DocumentView id={openDoc} onClose={() => setOpenDoc(null)} />}
@@ -131,45 +129,55 @@ export function DashboardPage() {
   );
 }
 
-function Stat({ label, value, hint, warn, to }: { label: string; value: string; hint?: string; warn?: boolean; to?: string }) {
-  const body = (
-    <Card className={cn("h-full", to && "transition-colors hover:border-zinc-400")}>
-      <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-        {warn && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden />}
-        {label}
+function Tile({ label, value, hint, warn, muted, to, title }: { label: string; value: string; hint?: string; warn?: boolean; muted?: boolean; to: string; title?: string }) {
+  return (
+    <Link
+      to={to}
+      title={title}
+      className={cn(
+        "block min-w-0 rounded-lg border bg-white px-3 py-2 transition-colors",
+        warn ? "border-red-200 bg-red-50/50 hover:border-red-400" : "border-zinc-200 hover:border-zinc-400",
+        muted && "opacity-60",
+      )}
+    >
+      <div className={cn("flex items-center gap-1 truncate text-xs font-medium", warn ? "text-red-700" : "text-zinc-500")}>
+        {warn && <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+        <span className="truncate">{label}</span>
       </div>
-      <div className="mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
-      {hint && <div className={cn("mt-1 text-xs", warn ? "text-amber-700" : "text-zinc-500")}>{hint}</div>}
-    </Card>
-  );
-  return to ? (
-    <Link to={to} className="block">
-      {body}
+      <div className="flex items-baseline gap-1.5">
+        <span className={cn("text-xl font-semibold tabular-nums tracking-tight", warn && "text-red-700")}>{value}</span>
+        {hint && <span className={cn("truncate text-xs", warn ? "text-red-700" : "text-zinc-500")}>{hint}</span>}
+      </div>
     </Link>
-  ) : (
-    body
   );
 }
 
-function Section({ title, link, children }: { title: string; link?: { to: string; label: string }; children: ReactNode }) {
+function Section({ title, count, link, children }: { title: string; count?: number; link?: { to: string; label: string }; children: ReactNode }) {
   return (
-    <Card>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="font-semibold">{title}</h2>
+    <section className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2.5">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          {title}
+          {count ? <Badge tone="red">{count}</Badge> : null}
+        </h2>
         {link && (
-          <Link to={link.to} className="inline-flex items-center text-sm text-zinc-600 hover:text-zinc-900">
+          <Link to={link.to} className="inline-flex items-center text-xs text-zinc-600 hover:text-zinc-900">
             {link.label}
-            <ChevronRight className="h-4 w-4" aria-hidden />
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
           </Link>
         )}
       </div>
       {children}
-    </Card>
+    </section>
   );
 }
 
+function Rows({ children }: { children: ReactNode }) {
+  return <ul className="divide-y divide-zinc-100 text-sm">{children}</ul>;
+}
+
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-2 text-sm text-zinc-500">{children}</p>;
+  return <p className="py-1.5 text-sm text-zinc-500">{children}</p>;
 }
 
 function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: string) => void; detail: (d: DocSummary) => string }) {
@@ -177,22 +185,25 @@ function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: st
   const dt = useDateTime();
   if (docs.length === 0) return <Empty>{t("dashboard.nothingYet")}</Empty>;
   return (
-    <ul className="divide-y divide-zinc-100">
-      {docs.map((x) => (
-        <li key={x.id}>
-          <button type="button" onClick={() => onOpen(x.id)} className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-zinc-50">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>{dt(x.doc_date)}</span>
-                {x.reversed_by && <Badge>{t("dashboard.reversed")}</Badge>}
-              </div>
-              <div className="truncate text-xs text-zinc-500">
-                {[detail(x), t("dashboard.lines", { count: x.line_count }), x.created_by_name].filter(Boolean).join(" · ")}
-              </div>
-            </div>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <Rows>
+      {docs.map((x) => {
+        const info = [detail(x), x.created_by_name].filter(Boolean).join(" · ");
+        return (
+          <li key={x.id}>
+            <button
+              type="button"
+              onClick={() => onOpen(x.id)}
+              title={`${dt(x.doc_date)}${info ? ` · ${info}` : ""}`}
+              className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-baseline gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-zinc-50"
+            >
+              <span className={cn("shrink-0 tabular-nums", x.reversed_by && "text-zinc-400 line-through")}>{dt(x.doc_date, SHORT)}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">{info}</span>
+              {x.reversed_by && <Badge>{t("dashboard.reversed")}</Badge>}
+              <span className="shrink-0 text-xs text-zinc-500 tabular-nums">{t("dashboard.lines", { count: x.line_count })}</span>
+            </button>
+          </li>
+        );
+      })}
+    </Rows>
   );
 }
