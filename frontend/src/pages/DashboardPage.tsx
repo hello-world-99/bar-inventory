@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ChevronRight, ClipboardCheck, PackageMinus, PackagePlus, Receipt, Undo2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { useAuth } from "@/auth/AuthContext";
 import { Alert, Badge, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
-import type { Dashboard, DocSummary } from "@/lib/types";
+import type { Dashboard, DocSummary, DocType } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
@@ -24,13 +23,12 @@ function useShortDate() {
 }
 
 /**
- * Requirements 2.1: positions, current stock by location, low stock, recent deliveries and write-offs, recent counts.
+ * Requirements 2.1: positions, current stock by location, low stock, recent activity (every document type), counts.
  * Compact layout: one strip of tiles, then four dense lists, one line per row: 2x2 on PCs, side by side from 1536 px
  * (narrower, four columns would leave no room for product names next to "1 btl + 350 ml / min 2 btl").
  */
 export function DashboardPage() {
   const { t } = useTranslation();
-  const { can } = useAuth();
   const qty = useQty();
   const dt = useDateTime();
   const short = useShortDate();
@@ -59,6 +57,12 @@ export function DashboardPage() {
               hint={d.low_stock_count ? t("dashboard.lowStockHint") : t("dashboard.allAboveMin")}
               warn={d.low_stock_count > 0}
               to="/products"
+            />
+            <Tile
+              label={t("dashboard.countsInProgress")}
+              value={String(d.counts_in_progress)}
+              hint={d.counts_in_progress ? t("dashboard.countsOpen") : t("dashboard.noneOpen")}
+              to="/inventory"
             />
             {d.by_location.map((l) => (
               <Tile
@@ -97,12 +101,8 @@ export function DashboardPage() {
               )}
             </Section>
 
-            <Section title={t("dashboard.recentReceipts")} link={{ to: "/deliveries", label: t("dashboard.openAll") }}>
-              <DocList docs={d.recent_receipts} onOpen={setOpenDoc} detail={(x) => x.supplier || x.invoice_no || x.comment} />
-            </Section>
-
-            <Section title={t("dashboard.recentWriteOffs")} link={can("manual_write_off") ? { to: "/write-offs", label: t("dashboard.openAll") } : undefined}>
-              <DocList docs={d.recent_write_offs} onOpen={setOpenDoc} detail={(x) => (x.reason ? t(`reasons.${x.reason}`) : x.comment)} />
+            <Section title={t("dashboard.recentActivity")} link={{ to: "/journal", label: t("dashboard.openAll") }} className="2xl:col-span-2">
+              <DocList docs={d.recent_activity} onOpen={setOpenDoc} />
             </Section>
 
             <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
@@ -162,9 +162,9 @@ function Tile({ label, value, hint, warn, muted, to, title }: { label: string; v
   );
 }
 
-function Section({ title, count, link, children }: { title: string; count?: number; link?: { to: string; label: string }; children: ReactNode }) {
+function Section({ title, count, link, className, children }: { title: string; count?: number; link?: { to: string; label: string }; className?: string; children: ReactNode }) {
   return (
-    <section className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2.5">
+    <section className={cn("min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2.5", className)}>
       <div className="mb-1 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold">
           {title}
@@ -190,7 +190,16 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="py-1.5 text-sm text-zinc-500">{children}</p>;
 }
 
-function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: string) => void; detail: (d: DocSummary) => string }) {
+const TYPE_ICON: Record<DocType, LucideIcon> = {
+  receipt: PackagePlus,
+  write_off: PackageMinus,
+  transfer: ArrowLeftRight,
+  inventory_adjustment: ClipboardCheck,
+  reversal: Undo2,
+};
+
+/** One line per document of any type: icon, short date, what it was, who; lines count on the right. */
+function DocList({ docs, onOpen }: { docs: DocSummary[]; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
   const dt = useDateTime();
   const short = useShortDate();
@@ -198,15 +207,19 @@ function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: st
   return (
     <Rows>
       {docs.map((x) => {
-        const info = [detail(x), x.created_by_name].filter(Boolean).join(" · ");
+        const pos = x.type === "write_off" && x.reason === "sales";
+        const Icon = pos ? Receipt : TYPE_ICON[x.type];
+        const what = x.type === "write_off" && x.reason ? t(`reasons.${x.reason}`) : t(`docTypes.${x.type}`);
+        const info = [what, x.supplier || x.invoice_no || x.comment, x.created_by_name].filter(Boolean).join(" · ");
         return (
           <li key={x.id}>
             <button
               type="button"
               onClick={() => onOpen(x.id)}
-              title={`${dt(x.doc_date)}${info ? ` · ${info}` : ""}`}
-              className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-baseline gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-zinc-50"
+              title={`${dt(x.doc_date)} · ${info}`}
+              className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-zinc-50"
             >
+              <Icon className="h-4 w-4 shrink-0 text-zinc-400" aria-label={t(`docTypes.${x.type}`)} />
               <span className={cn("shrink-0 tabular-nums", x.reversed_by && "text-zinc-400 line-through")}>{short(x.doc_date)}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">{info}</span>
               {x.reversed_by && <Badge>{t("dashboard.reversed")}</Badge>}

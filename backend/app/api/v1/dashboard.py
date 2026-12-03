@@ -1,4 +1,4 @@
-"""Dashboard (requirements 2.1): headline numbers, low stock, recent receipts/write-offs, recent counts."""
+"""Dashboard (requirements 2.1): headline numbers, low stock, recent activity (every document type), recent counts."""
 
 from decimal import Decimal
 
@@ -12,7 +12,7 @@ from app.api.deps import DbSession, require
 from app.api.v1.documents import list_documents
 from app.api.v1.inventories import InventoryOut, list_inventories
 from app.core.permissions import Perm
-from app.models import Location, Product, StockBalance, Unit, User
+from app.models import Inventory, InventoryStatus, Location, Product, StockBalance, Unit, User
 from app.schemas_docs import DocSummary
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -46,8 +46,8 @@ class Dashboard(BaseModel):
     negative_count: int  # (product, location) pairs below zero - something to check
     by_location: list[LocationValue]
     low_stock: list[LowStockItem]
-    recent_receipts: list[DocSummary]
-    recent_write_offs: list[DocSummary]
+    counts_in_progress: int  # inventories not yet completed or cancelled (owner's item 3, reply 135)
+    recent_activity: list[DocSummary]  # latest documents of every type, replaces separate deliveries/write-offs (item 8)
     recent_inventories: list[InventoryOut]
 
 
@@ -75,6 +75,7 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         .where(low_cond)
         .order_by((total / Product.min_stock_base).asc(), func.lower(Product.name))
     ).all()
+    in_progress = db.scalar(select(func.count()).select_from(Inventory).where(Inventory.status == InventoryStatus.in_progress)) or 0
     negative = db.scalar(select(func.count()).select_from(StockBalance).where(StockBalance.qty_base < 0)) or 0
     nonzero = func.count().filter(StockBalance.qty_base != 0)
     by_loc = db.execute(
@@ -99,7 +100,7 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
                          total_qty_base=Decimal(t), min_stock_base=p.min_stock_base)
             for p, t in low_rows[:10]
         ],
-        recent_receipts=list_documents(user, db, type=["receipt"], limit=5).items,
-        recent_write_offs=list_documents(user, db, type=["write_off"], limit=5).items,
+        counts_in_progress=in_progress,
+        recent_activity=list_documents(user, db, limit=8).items,
         recent_inventories=list_inventories(user, db, limit=5, exclude_cancelled=True),
     )

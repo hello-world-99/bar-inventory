@@ -284,8 +284,8 @@ export interface Dashboard {
   negative_count: number;
   by_location: LocationValue[];
   low_stock: LowStockItem[];
-  recent_receipts: DocSummary[];
-  recent_write_offs: DocSummary[];
+  counts_in_progress: number;
+  recent_activity: DocSummary[];
   recent_inventories: Inventory[];
 }
 
