@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.catalog import BaseUnit, Unit
+from app.models.catalog import BaseUnit, CategoryArea, Unit
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -14,6 +14,7 @@ Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
 Qty = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=3)]
 Weight = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=1)]
 PieceWeight = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)]  # g in one wedge
+PositiveQty = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=3)]
 
 
 class ORM(BaseModel):
@@ -25,16 +26,26 @@ class CategoryOut(ORM):
     id: int
     code: str | None
     name: str
+    area: CategoryArea | None  # kitchen / bar / neither: splits usage on the dashboard
     is_active: bool
 
 
 class CategoryCreate(BaseModel):
     name: Name
+    area: CategoryArea | None = None
 
 
 class CategoryUpdate(BaseModel):
     name: Name | None = None
+    area: CategoryArea | None = None  # sent as null: neither kitchen nor bar
     is_active: bool | None = None
+
+
+class LocationMin(ORM):
+    """A product's own minimum at one location, on top of its overall minimum (reply 138)."""
+
+    location_id: int
+    min_stock_base: PositiveQty
 
 
 # ------------------------------------------------------------------- locations
@@ -95,6 +106,7 @@ class ProductOut(ORM):
 
 class ProductDetail(ProductOut):
     balances: list[LocationBalance] = []
+    location_mins: list[LocationMin] = []
 
 
 class HistoryPoint(BaseModel):
@@ -131,6 +143,7 @@ class ProductCreate(BaseModel):
     full_weight_g: Weight | None = None
     empty_weight_g: Weight | None = None
     piece_weight_g: PieceWeight | None = None
+    location_mins: list[LocationMin] = []
 
 
 class ProductUpdate(BaseModel):
@@ -146,6 +159,7 @@ class ProductUpdate(BaseModel):
     full_weight_g: Weight | None = None
     empty_weight_g: Weight | None = None
     piece_weight_g: PieceWeight | None = None
+    location_mins: list[LocationMin] | None = None  # sent: replaces all of them ([] clears)
     is_active: bool | None = None
 
 

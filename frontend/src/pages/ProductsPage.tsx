@@ -5,13 +5,14 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
 import { DataTable } from "@/components/DataTable";
+import { useActiveLocations } from "@/components/pickers";
 import { Modal } from "@/components/Modal";
 import { StockChart } from "@/components/StockChart";
-import { Alert, Badge, Button, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, cn, Field, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
-import type { Category, Page, Product, ProductDetail } from "@/lib/types";
+import type { Category, CategoryArea, Page, Product, ProductDetail } from "@/lib/types";
 import { BASE_OF, fromBase, isContainer, plain, toBase, UNITS, type Unit } from "@/lib/units";
 
 export function useCategoryName() {
@@ -41,12 +42,14 @@ interface Draft {
   full_weight_g: string;
   empty_weight_g: string;
   piece_weight_g: string; // g per wedge
+  location_mins: Record<string, string>; // location id -> minimum there, in product unit; "" = none
 }
 
-function toDraft(p?: Product): Draft {
+function toDraft(p?: ProductDetail): Draft {
   if (!p)
-    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "", piece_weight_g: "" };
+    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "", piece_weight_g: "", location_mins: {} };
   return {
+    location_mins: Object.fromEntries(p.location_mins.map((m) => [String(m.location_id), plain(fromBase(m.min_stock_base, p.unit, p))])),
     name: p.name,
     sku: p.sku,
     category_id: String(p.category_id),
@@ -62,13 +65,14 @@ function toDraft(p?: Product): Draft {
 
 const isNum = (s: string) => /^\d+(\.\d+)?$/.test(s.trim());
 
-function ProductForm({ product, onDone }: { product?: Product; onDone: () => void }) {
+function ProductForm({ product, onDone }: { product?: ProductDetail; onDone: () => void }) {
   const { t } = useTranslation();
   const catName = useCategoryName();
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(() => toDraft(product));
   const [localError, setLocalError] = useState<string | null>(null);
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<Category[]>("/categories") });
+  const locations = useActiveLocations();
   const locked = !!product?.units_locked;
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
 
@@ -88,6 +92,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
     const container = isContainer(d.unit);
     if (container && (!isNum(d.unit_size) || Number(d.unit_size) <= 0)) return setLocalError(t(d.unit === "pack" ? "products.errors.packSize" : "products.errors.bottleSize"));
     if (!isNum(d.min_stock)) return setLocalError(t("products.errors.number"));
+    const mins = Object.entries(d.location_mins).filter(([, v]) => v.trim() !== "");
+    if (mins.some(([, v]) => !isNum(v))) return setLocalError(t("products.errors.number"));
     const wedge = d.unit === "wedge";
     if (wedge && d.piece_weight_g.trim() && (!isNum(d.piece_weight_g) || Number(d.piece_weight_g) <= 0)) return setLocalError(t("products.errors.number"));
     const unitInfo = { unit: d.unit, base_unit: BASE_OF[d.unit], unit_size: container ? d.unit_size : d.unit === "l" || d.unit === "kg" ? "1000" : "1" };
@@ -101,6 +107,9 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       full_weight_g: isBottle && d.full_weight_g.trim() ? d.full_weight_g.trim() : null,
       empty_weight_g: isBottle && d.empty_weight_g.trim() ? d.empty_weight_g.trim() : null,
       piece_weight_g: wedge && d.piece_weight_g.trim() ? d.piece_weight_g.trim() : null, // editable at any time
+      location_mins: mins
+        .map(([id, v]) => ({ location_id: Number(id), min_stock_base: toBase(v, d.unit, unitInfo).toString() }))
+        .filter((m) => new Big(m.min_stock_base).gt(0)), // 0 = don't track there
     };
     if (!locked) {
       body.unit = d.unit;
@@ -111,6 +120,14 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
 
   const err = localError ?? (save.error ? errorMessage(save.error, t) : null);
   const activeCats = (cats.data ?? []).filter((c) => c.is_active || String(c.id) === d.category_id);
+  // active locations, plus a deactivated one that still has a minimum (it can be cleared)
+  const minPlaces = [
+    ...(locations.data ?? []).map((l) => ({ id: String(l.id), name: l.name })),
+    ...(product?.balances ?? [])
+      .filter((b) => !b.location_active && String(b.location_id) in d.location_mins)
+      .map((b) => ({ id: String(b.location_id), name: b.location_name })),
+  ];
+  const unitShort = t(`units.short.${d.unit}`);
 
   return (
     <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
@@ -170,6 +187,25 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       <Field label={t("products.minStockIn", { unit: t(`units.short.${d.unit}`) })} hint={t("products.minStockHint")}>
         <Input inputMode="decimal" value={d.min_stock} onChange={(e) => set({ min_stock: e.target.value })} required />
       </Field>
+      {minPlaces.length > 0 && (
+        <fieldset className="sm:col-span-2">
+          <legend className="mb-1 text-sm font-medium">{t("products.locationMins", { unit: unitShort })}</legend>
+          <p className="mb-2 text-xs text-zinc-500">{t("products.locationMinsHint")}</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {minPlaces.map((l) => (
+              <label key={l.id} className="block text-xs text-zinc-600">
+                {l.name}
+                <Input
+                  inputMode="decimal"
+                  value={d.location_mins[l.id] ?? ""}
+                  onChange={(e) => set({ location_mins: { ...d.location_mins, [l.id]: e.target.value } })}
+                  placeholder="—"
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <div className="sm:col-span-2">
         <Field label={t("products.barcode")}>
           <Input inputMode="numeric" value={d.barcode} onChange={(e) => set({ barcode: e.target.value })} maxLength={64} />
@@ -206,6 +242,7 @@ export function ProductView({ id, onClose }: { id: number; onClose: () => void }
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const q = useQuery({ queryKey: ["product", id], queryFn: () => api<ProductDetail>(`/products/${id}`) });
+  const locations = useActiveLocations();
   const toggle = useMutation({
     mutationFn: (active: boolean) => api<ProductDetail>(`/products/${id}`, { method: "PATCH", body: { is_active: active } }),
     onSuccess: () => {
@@ -242,12 +279,17 @@ export function ProductView({ id, onClose }: { id: number; onClose: () => void }
           <div>
             <h3 className="mb-2 text-sm font-semibold">{t("products.stockByLocation")}</h3>
             <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
-              {p.balances.length === 0 && <p className="px-3 py-3 text-sm text-zinc-500">{t("products.noStock")}</p>}
-              {p.balances.map((b) => {
+              {p.balances.length === 0 && p.location_mins.length === 0 && <p className="px-3 py-3 text-sm text-zinc-500">{t("products.noStock")}</p>}
+              {placeRows(p, new Map((locations.data ?? []).map((l) => [l.id, l.name]))).map((b) => {
                 const f = fmt(b.qty_base, p);
+                const min = p.location_mins.find((m) => m.location_id === b.location_id)?.min_stock_base;
+                const low = !!min && b.location_active && new Big(b.qty_base).lte(min);
                 return (
-                  <div key={b.location_id} className="flex items-center justify-between px-3 py-2 text-sm">
-                    <span className={b.location_active ? "" : "text-zinc-400"}>{b.location_name}</span>
+                  <div key={b.location_id} className={cn("flex items-center justify-between px-3 py-2 text-sm", low && "bg-red-50 text-red-800")}>
+                    <span className={b.location_active ? "" : "text-zinc-400"}>
+                      {b.location_name}
+                      {min && <span className={cn("block text-xs", low ? "text-red-700" : "text-zinc-500")}>{t("products.minHere", { qty: fmt(min, p).main })}</span>}
+                    </span>
                     <span className="text-right tabular-nums">
                       {f.main}
                       {f.alt && <span className="block text-xs text-zinc-500">{f.alt}</span>}
@@ -281,6 +323,58 @@ export function ProductView({ id, onClose }: { id: number; onClose: () => void }
   );
 }
 
+/** Balances, plus a zero row for a location that has a minimum but no stock record yet (so the minimum is visible). */
+function placeRows(p: ProductDetail, names: Map<number, string>): ProductDetail["balances"] {
+  const known = new Set(p.balances.map((b) => b.location_id));
+  const extra = p.location_mins
+    .filter((m) => !known.has(m.location_id))
+    .map((m) => ({
+      location_id: m.location_id,
+      location_name: names.get(m.location_id) ?? `#${m.location_id}`,
+      location_active: names.has(m.location_id), // only active locations are listed
+      qty_base: "0",
+    }));
+  return [...p.balances, ...extra];
+}
+
+// ------------------------------------------------------------------- categories
+/** Area of each category (kitchen / bar / neither): the dashboard splits usage by it (owner, reply 138). */
+function CategoriesDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const catName = useCategoryName();
+  const qc = useQueryClient();
+  const cats = useQuery({ queryKey: ["categories", "all"], queryFn: () => api<Category[]>("/categories?active=all") });
+  const save = useMutation({
+    mutationFn: ({ id, area }: { id: number; area: CategoryArea | null }) => api<Category>(`/categories/${id}`, { method: "PATCH", body: { area } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["categories"] }),
+  });
+  return (
+    <Modal title={t("products.categories")} onClose={onClose}>
+      <p className="mb-3 text-sm text-zinc-500">{t("products.areaHint")}</p>
+      {save.error && <Alert>{errorMessage(save.error, t)}</Alert>}
+      <div className="divide-y divide-zinc-100">
+        {cats.data?.map((c) => (
+          <div key={c.id} className="flex items-center justify-between gap-3 py-2">
+            <span className={cn("min-w-0 truncate text-sm", !c.is_active && "text-zinc-400")}>{catName(c)}</span>
+            <div className="w-36 shrink-0">
+            <Select
+              aria-label={`${t("products.area")}: ${catName(c)}`}
+              value={c.area ?? ""}
+              disabled={save.isPending}
+              onChange={(e) => save.mutate({ id: c.id, area: (e.target.value || null) as CategoryArea | null })}
+            >
+              <option value="kitchen">{t("products.areas.kitchen")}</option>
+              <option value="bar">{t("products.areas.bar")}</option>
+              <option value="">{t("products.areas.none")}</option>
+            </Select>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 // ------------------------------------------------------------------------- page
 type ActiveFilter = "active" | "inactive" | "all";
 
@@ -293,6 +387,7 @@ export function ProductsPage() {
   const [active, setActive] = useState<ActiveFilter>("active");
   const [lowOnly, setLowOnly] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [editingCats, setEditingCats] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
 
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<Category[]>("/categories") });
@@ -332,7 +427,19 @@ export function ProductsPage() {
 
   return (
     <>
-      <PageHeader title={t("nav.products")} actions={can("manage_catalog") && <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>} />
+      <PageHeader
+        title={t("nav.products")}
+        actions={
+          can("manage_catalog") && (
+            <>
+              <Button variant="secondary" onClick={() => setEditingCats(true)}>
+                {t("products.categories")}
+              </Button>
+              <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>
+            </>
+          )
+        }
+      />
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input type="search" placeholder={t("products.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("common.search")} />
         <Select value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("products.category")}>
@@ -380,6 +487,7 @@ export function ProductsPage() {
         </Modal>
       )}
       {openId !== null && <ProductView id={openId} onClose={() => setOpenId(null)} />}
+      {editingCats && <CategoriesDialog onClose={() => setEditingCats(false)} />}
     </>
   );
 }

@@ -54,8 +54,14 @@ export function DashboardPage() {
             <Tile
               label={t("dashboard.lowStock")}
               value={String(d.low_stock_count)}
-              hint={d.low_stock_count ? t("dashboard.lowStockHint") : t("dashboard.allAboveMin")}
-              warn={d.low_stock_count > 0}
+              hint={
+                d.low_at_location_count
+                  ? t("dashboard.lowAtLocations", { count: d.low_at_location_count })
+                  : d.low_stock_count
+                    ? t("dashboard.lowStockHint")
+                    : t("dashboard.allAboveMin")
+              }
+              warn={d.low_stock_count + d.low_at_location_count > 0}
               to="/products"
             />
             <Tile
@@ -78,11 +84,14 @@ export function DashboardPage() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
-            <Section title={t("dashboard.lowStock")} count={d.low_stock_count} link={{ to: "/products", label: t("dashboard.openProducts") }}>
-              {d.low_stock.length === 0 ? (
+            <Section title={t("dashboard.lowStock")} count={d.low_stock_count + d.low_at_location_count} link={{ to: "/products", label: t("dashboard.openProducts") }}>
+              {d.low_stock.length === 0 && d.low_at_location.length === 0 ? (
                 <Empty>{t("dashboard.allAboveMin")}</Empty>
               ) : (
                 <Rows>
+                  {d.low_at_location.length > 0 && d.low_stock.length > 0 && (
+                    <li className="pt-1 text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t("dashboard.lowTotal")}</li>
+                  )}
                   {d.low_stock.map((p) => (
                     <li key={p.product_id} className="flex items-baseline justify-between gap-2 py-1.5">
                       <span className="min-w-0 truncate" title={`${p.name} · ${p.sku}`}>
@@ -96,6 +105,21 @@ export function DashboardPage() {
                   ))}
                   {d.low_stock_count > d.low_stock.length && (
                     <li className="py-1.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_stock_count - d.low_stock.length })}</li>
+                  )}
+                  {d.low_at_location.map((p) => (
+                    <li key={`${p.location_id}-${p.product_id}`} className="flex items-baseline justify-between gap-2 py-1.5">
+                      <span className="min-w-0 truncate" title={`${p.location_name} · ${p.name} · ${p.sku}`}>
+                        <span className="text-xs text-zinc-500">{p.location_name} · </span>
+                        {p.name}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        <span className="font-semibold text-red-700">{qty(p.total_qty_base, p).main}</span>
+                        <span className="text-xs text-zinc-500"> / {t("dashboard.min", { qty: qty(p.min_stock_base, p).main })}</span>
+                      </span>
+                    </li>
+                  ))}
+                  {d.low_at_location_count > d.low_at_location.length && (
+                    <li className="py-1.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_at_location_count - d.low_at_location.length })}</li>
                   )}
                 </Rows>
               )}

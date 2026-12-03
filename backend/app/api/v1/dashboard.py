@@ -12,7 +12,7 @@ from app.api.deps import DbSession, require
 from app.api.v1.documents import list_documents
 from app.api.v1.inventories import InventoryOut, list_inventories
 from app.core.permissions import Perm
-from app.models import Inventory, InventoryStatus, Location, Product, StockBalance, Unit, User
+from app.models import Inventory, InventoryStatus, Location, Product, ProductLocationMin, StockBalance, Unit, User
 from app.schemas_docs import DocSummary
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -27,6 +27,13 @@ class LowStockItem(BaseModel):
     unit_size: Decimal
     total_qty_base: Decimal
     min_stock_base: Decimal
+
+
+class LowAtLocationItem(LowStockItem):
+    """At or below the product's own minimum at this location (reply 138); total_qty_base is the stock there."""
+
+    location_id: int
+    location_name: str
 
 
 class LocationValue(BaseModel):
@@ -45,7 +52,9 @@ class Dashboard(BaseModel):
     low_stock_count: int
     negative_count: int  # (product, location) pairs below zero - something to check
     by_location: list[LocationValue]
-    low_stock: list[LowStockItem]
+    low_stock: list[LowStockItem]  # against the overall minimum, summed over locations
+    low_at_location_count: int
+    low_at_location: list[LowAtLocationItem]  # against per-location minimums, worst first
     counts_in_progress: int  # inventories not yet completed or cancelled (owner's item 3, reply 135)
     recent_activity: list[DocSummary]  # latest documents of every type, replaces separate deliveries/write-offs (item 8)
     recent_inventories: list[InventoryOut]
@@ -75,6 +84,15 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         .where(low_cond)
         .order_by((total / Product.min_stock_base).asc(), func.lower(Product.name))
     ).all()
+    here = func.coalesce(StockBalance.qty_base, 0)
+    low_loc_rows = db.execute(
+        select(Product, Location.id, Location.name, here, ProductLocationMin.min_stock_base)
+        .join(Product, Product.id == ProductLocationMin.product_id)
+        .join(Location, Location.id == ProductLocationMin.location_id)
+        .outerjoin(StockBalance, and_(StockBalance.product_id == ProductLocationMin.product_id, StockBalance.location_id == ProductLocationMin.location_id))
+        .where(Product.is_active, Location.is_active, here <= ProductLocationMin.min_stock_base)
+        .order_by((here / ProductLocationMin.min_stock_base).asc(), func.lower(Product.name), func.lower(Location.name))
+    ).all()
     in_progress = db.scalar(select(func.count()).select_from(Inventory).where(Inventory.status == InventoryStatus.in_progress)) or 0
     negative = db.scalar(select(func.count()).select_from(StockBalance).where(StockBalance.qty_base < 0)) or 0
     nonzero = func.count().filter(StockBalance.qty_base != 0)
@@ -99,6 +117,12 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
             LowStockItem(product_id=p.id, name=p.name, sku=p.sku, unit=p.unit, base_unit=p.base_unit.value, unit_size=p.unit_size,
                          total_qty_base=Decimal(t), min_stock_base=p.min_stock_base)
             for p, t in low_rows[:10]
+        ],
+        low_at_location_count=len(low_loc_rows),
+        low_at_location=[
+            LowAtLocationItem(product_id=p.id, name=p.name, sku=p.sku, unit=p.unit, base_unit=p.base_unit.value, unit_size=p.unit_size,
+                              total_qty_base=Decimal(q), min_stock_base=m, location_id=li, location_name=ln)
+            for p, li, ln, q, m in low_loc_rows[:10]
         ],
         counts_in_progress=in_progress,
         recent_activity=list_documents(user, db, limit=8).items,

@@ -23,6 +23,7 @@ from app.models import (
     InventoryStatus,
     Location,
     Product,
+    ProductLocationMin,
     StockBalance,
     StockDocumentLine,
     StockMovement,
@@ -35,6 +36,7 @@ from app.schemas_catalog import (
     CategoryUpdate,
     LocationBalance,
     LocationCreate,
+    LocationMin,
     LocationOut,
     LocationUpdate,
     ProductCreate,
@@ -72,7 +74,7 @@ def list_categories(_: Viewer, db: DbSession, active: ActiveFilter = "active") -
 
 @router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 def create_category(body: CategoryCreate, _: Manager, db: DbSession) -> Category:
-    c = Category(name=body.name, is_active=True)
+    c = Category(name=body.name, area=body.area, is_active=True)
     db.add(c)
     _commit(db)
     return c
@@ -87,6 +89,8 @@ def update_category(category_id: int, body: CategoryUpdate, _: Manager, db: DbSe
         if c.code is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Built-in categories cannot be renamed (they are translated)")
         c.name = body.name
+    if "area" in body.model_fields_set:
+        c.area = body.area
     if body.is_active is not None:
         c.is_active = body.is_active
     _commit(db)
@@ -162,7 +166,25 @@ _totals = (
 )
 _total = func.coalesce(_totals.c.total, 0)
 _value = _total * Product.purchase_price / Product.unit_size
-_low = and_(Product.min_stock_base > 0, _total <= Product.min_stock_base)
+_low_total = and_(Product.min_stock_base > 0, _total <= Product.min_stock_base)
+# A per-location minimum (reply 138) at an active location: low when the stock there is at or below it.
+_low_at_location = (
+    select(ProductLocationMin.product_id)
+    .join(Location, Location.id == ProductLocationMin.location_id)
+    .where(
+        ProductLocationMin.product_id == Product.id,
+        Location.is_active,
+        func.coalesce(
+            select(StockBalance.qty_base)
+            .where(StockBalance.product_id == ProductLocationMin.product_id, StockBalance.location_id == ProductLocationMin.location_id)
+            .scalar_subquery(),
+            0,
+        )
+        <= ProductLocationMin.min_stock_base,
+    )
+    .exists()
+)
+_low = or_(_low_total, _low_at_location)
 # Units are frozen once any quantity in base units refers to the product: posted movements,
 # draft/posted document lines or inventory lines (changing bottle -> kg would turn stored ml into g).
 _locked = or_(
@@ -284,7 +306,34 @@ def get_product(product_id: int, _: Viewer, db: DbSession) -> ProductDetail:
     out.balances = [
         LocationBalance(location_id=i, location_name=n, location_active=a, qty_base=qty) for i, n, a, qty in rows
     ]
+    out.location_mins = [
+        LocationMin(location_id=i, min_stock_base=m)
+        for i, m in db.execute(
+            select(ProductLocationMin.location_id, ProductLocationMin.min_stock_base).where(ProductLocationMin.product_id == product_id)
+            .order_by(ProductLocationMin.location_id)
+        )
+    ]
     return out
+
+
+def _set_location_mins(db: Session, p: Product, mins: list[LocationMin]) -> None:
+    """Replace the product's per-location minimums; a location must be active unless it already had one."""
+    ids = [m.location_id for m in mins]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "One minimum per location")
+    current = {m.location_id: m for m in p.location_mins}
+    active = set(db.scalars(select(Location.id).where(Location.id.in_(ids), Location.is_active))) if ids else set()
+    bad = [i for i in ids if i not in active and i not in current]
+    if bad:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown or inactive location")
+    for loc_id, row in list(current.items()):
+        if loc_id not in ids:
+            p.location_mins.remove(row)
+    for m in mins:
+        if m.location_id in current:
+            current[m.location_id].min_stock_base = m.min_stock_base
+        else:
+            p.location_mins.append(ProductLocationMin(location_id=m.location_id, min_stock_base=m.min_stock_base))
 
 
 def _check_category(db: Session, category_id: int) -> None:
@@ -330,6 +379,7 @@ def create_product(body: ProductCreate, user: Manager, db: DbSession) -> Product
         is_active=True,
     )
     db.add(p)
+    _set_location_mins(db, p, body.location_mins)
     _commit(db)
     return get_product(p.id, user, db)
 
@@ -388,6 +438,8 @@ def update_product(product_id: int, body: ProductUpdate, user: Manager, db: DbSe
         if field in sent:
             setattr(p, field, getattr(body, field))
     _check_piece_weight(p.unit, p.piece_weight_g)  # editable at any time: the base stays wedges
+    if "location_mins" in sent and body.location_mins is not None:
+        _set_location_mins(db, p, body.location_mins)
     if "is_active" in sent and body.is_active is not None:
         p.is_active = body.is_active
     _check_weights(p.full_weight_g, p.empty_weight_g)

@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Numeric, String, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -29,6 +29,13 @@ class BaseUnit(str, enum.Enum):
     pcs = "pcs"
 
 
+class CategoryArea(str, enum.Enum):
+    """Which part of the venue a category belongs to: usage on the dashboard is split by it (owner, reply 138)."""
+
+    kitchen = "kitchen"
+    bar = "bar"
+
+
 class Category(Base):
     __tablename__ = "categories"
 
@@ -36,6 +43,8 @@ class Category(Base):
     # i18n key for seeded categories (alcohol, soft_drinks, ...); NULL for user-defined ones.
     code: Mapped[str | None] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(64))
+    # NULL: neither kitchen nor bar (supplies, other), left out of the per-area usage
+    area: Mapped[CategoryArea | None] = mapped_column(Enum(CategoryArea, name="category_area"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -73,3 +82,15 @@ class Product(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     category: Mapped[Category] = relationship()
+    location_mins: Mapped[list["ProductLocationMin"]] = relationship(cascade="all, delete-orphan", order_by="ProductLocationMin.location_id")
+
+
+class ProductLocationMin(Base):
+    """Optional minimum of a product at one location, checked on top of the product's overall minimum (reply 138)."""
+
+    __tablename__ = "product_location_mins"
+    __table_args__ = (CheckConstraint("min_stock_base > 0", name="ck_product_location_mins_positive"),)
+
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), primary_key=True)
+    min_stock_base: Mapped[Decimal] = mapped_column(Numeric(14, 3))

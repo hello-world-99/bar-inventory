@@ -48,11 +48,21 @@ export interface TokenOut {
   expires_in: number;
 }
 
+export type CategoryArea = "kitchen" | "bar";
+
 export interface Category {
   id: number;
   code: string | null;
   name: string;
+  /** kitchen / bar / neither (null): splits usage on the dashboard */
+  area: CategoryArea | null;
   is_active: boolean;
+}
+
+/** A product's own minimum at one location, on top of its overall minimum. */
+export interface LocationMin {
+  location_id: number;
+  min_stock_base: string;
 }
 
 export interface Location {
@@ -93,6 +103,7 @@ export interface Product {
 
 export interface ProductDetail extends Product {
   balances: { location_id: number; location_name: string; location_active: boolean; qty_base: string }[];
+  location_mins: LocationMin[];
 }
 
 export interface Page<T> {
@@ -267,6 +278,12 @@ export interface LowStockItem extends UnitInfo {
   min_stock_base: string;
 }
 
+/** Low against the product's minimum at one location; total_qty_base is the stock there. */
+export interface LowAtLocationItem extends LowStockItem {
+  location_id: number;
+  location_name: string;
+}
+
 export interface LocationValue {
   location_id: number;
   name: string;
@@ -284,6 +301,8 @@ export interface Dashboard {
   negative_count: number;
   by_location: LocationValue[];
   low_stock: LowStockItem[];
+  low_at_location_count: number;
+  low_at_location: LowAtLocationItem[];
   counts_in_progress: number;
   recent_activity: DocSummary[];
   recent_inventories: Inventory[];
