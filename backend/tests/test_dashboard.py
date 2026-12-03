@@ -13,7 +13,8 @@ def test_dashboard_numbers(client, admin_h, staff_h, world):
     assert write_off(client, admin_h, world, "1", product="lime", location="bar").status_code == 422  # never below zero
 
     d = client.get(f"{P}/dashboard", headers=staff_h).json()
-    assert d["product_count"] == 2 and d["location_count"] == 2
+    active = client.get(f"{P}/products", headers=staff_h).json()["total"]  # not 2: a file run alone keeps the kitchen seed
+    assert d["product_count"] == active and d["location_count"] == 2
     assert Decimal(d["stock_value"]) == Decimal("28")  # 28 vodka, lime used up
     assert d["in_stock_count"] == 1
     assert d["low_stock_count"] == 1 and d["low_stock"][0]["product_id"] == world["vodka"]

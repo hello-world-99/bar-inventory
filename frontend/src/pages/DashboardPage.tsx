@@ -54,10 +54,10 @@ export function DashboardPage() {
             />
             <Tile
               label={t("dashboard.lowStock")}
-              value={String(d.low_stock_count)}
+              value={String(d.low_stock_count + d.low_at_location_count)}
               hint={
                 d.low_at_location_count
-                  ? t("dashboard.lowAtLocations", { count: d.low_at_location_count })
+                  ? t("dashboard.lowSplit", { total: d.low_stock_count, count: d.low_at_location_count })
                   : d.low_stock_count
                     ? t("dashboard.lowStockHint")
                     : t("dashboard.allAboveMin")
