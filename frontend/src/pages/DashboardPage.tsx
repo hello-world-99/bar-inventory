@@ -12,18 +12,28 @@ import type { Dashboard, DocSummary } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
-/** Short date and time for one-line rows: "Dec 3, 14:30". */
+/** Short date and time for one-line rows: "Dec 3, 14:30"; a past year adds it: "Dec 28, 25, 14:30". */
 const SHORT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+function useShortDate() {
+  const dt = useDateTime();
+  return (iso: string) => {
+    const pastYear = dt(iso, { year: "numeric" }) !== dt(new Date().toISOString(), { year: "numeric" });
+    return dt(iso, pastYear ? { ...SHORT, year: "2-digit" } : SHORT);
+  };
+}
 
 /**
  * Requirements 2.1: positions, current stock by location, low stock, recent deliveries and write-offs, recent counts.
- * Compact layout: one strip of tiles, then four dense lists side by side on wide screens, one line per row.
+ * Compact layout: one strip of tiles, then four dense lists, one line per row: 2x2 on PCs, side by side from 1536 px
+ * (narrower, four columns would leave no room for product names next to "1 btl + 350 ml / min 2 btl").
  */
 export function DashboardPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
   const qty = useQty();
   const dt = useDateTime();
+  const short = useShortDate();
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["dashboard"], queryFn: () => api<Dashboard>("/dashboard"), refetchInterval: 60_000 });
   const d = q.data;
@@ -63,7 +73,7 @@ export function DashboardPage() {
             ))}
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
             <Section title={t("dashboard.lowStock")} count={d.low_stock_count} link={{ to: "/products", label: t("dashboard.openProducts") }}>
               {d.low_stock.length === 0 ? (
                 <Empty>{t("dashboard.allAboveMin")}</Empty>
@@ -113,7 +123,7 @@ export function DashboardPage() {
                         >
                           {inv.status === "in_progress"
                             ? t("inventory.progress", { counted: inv.counted_count, total: inv.line_count })
-                            : [dt(inv.closed_at ?? inv.started_at, SHORT), inv.closed_by_name].filter(Boolean).join(" · ")}
+                            : [short(inv.closed_at ?? inv.started_at), inv.closed_by_name].filter(Boolean).join(" · ")}
                         </span>
                       </Link>
                     </li>
@@ -183,6 +193,7 @@ function Empty({ children }: { children: ReactNode }) {
 function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: string) => void; detail: (d: DocSummary) => string }) {
   const { t } = useTranslation();
   const dt = useDateTime();
+  const short = useShortDate();
   if (docs.length === 0) return <Empty>{t("dashboard.nothingYet")}</Empty>;
   return (
     <Rows>
@@ -196,7 +207,7 @@ function DocList({ docs, onOpen, detail }: { docs: DocSummary[]; onOpen: (id: st
               title={`${dt(x.doc_date)}${info ? ` · ${info}` : ""}`}
               className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-baseline gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-zinc-50"
             >
-              <span className={cn("shrink-0 tabular-nums", x.reversed_by && "text-zinc-400 line-through")}>{dt(x.doc_date, SHORT)}</span>
+              <span className={cn("shrink-0 tabular-nums", x.reversed_by && "text-zinc-400 line-through")}>{short(x.doc_date)}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">{info}</span>
               {x.reversed_by && <Badge>{t("dashboard.reversed")}</Badge>}
               <span className="shrink-0 text-xs text-zinc-500 tabular-nums">{t("dashboard.lines", { count: x.line_count })}</span>
