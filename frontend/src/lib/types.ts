@@ -300,7 +300,7 @@ export interface RunOutItem extends UnitInfo {
   sku: string;
   total_qty_base: string;
   daily_base: string;
-  days_left: string | null;
+  days_left: number | null;
   is_low: boolean;
 }
 

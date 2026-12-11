@@ -1,5 +1,6 @@
 """Dashboard (requirements 2.1): headline numbers, low stock, recent activity (every document type), recent counts."""
 
+import math
 from decimal import Decimal
 
 from typing import Annotated
@@ -66,7 +67,7 @@ class RunOutItem(BaseModel):
     unit_size: Decimal
     total_qty_base: Decimal
     daily_base: Decimal
-    days_left: Decimal | None
+    days_left: int | None  # whole days, rounded down (owner, reply 145)
     is_low: bool
 
 
@@ -179,12 +180,13 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
 
 def _area_usage(db, low_ids: set[int]) -> dict[CategoryArea, AreaUsage]:
     week = usage_service.fact_and_ideal(db, USAGE_DAYS)
-    longer = usage_service.fact_and_ideal(db, FORECAST_DAYS)
+    longer = usage_service.fact_and_ideal(db, FORECAST_DAYS, closed=True)  # whole days only (reply 145)
     totals = dict(db.execute(select(StockBalance.product_id, func.sum(StockBalance.qty_base)).group_by(StockBalance.product_id)).all())
     rows = db.execute(
         select(Product, Category.area).join(Category, Category.id == Product.category_id).where(Product.is_active, Category.area.is_not(None))
     ).all()
     out = {a: AreaUsage(top=[], running_out=[]) for a in CategoryArea}
+    order: dict[int, Decimal | None] = {}  # exact days left: sorts 0.2 before 0.9 though both show "0 d"
     for p, area in rows:
         unit = {"product_id": p.id, "name": p.name, "sku": p.sku, "unit": p.unit, "base_unit": p.base_unit.value, "unit_size": p.unit_size}
         fact, ideal = week.get(p.id, (Decimal(0), Decimal(0)))
@@ -192,14 +194,15 @@ def _area_usage(db, low_ids: set[int]) -> dict[CategoryArea, AreaUsage]:
             out[area].top.append(UsageItem(**unit, fact_base=fact, ideal_base=ideal))
         stock = Decimal(totals.get(p.id) or 0)
         daily = max(longer.get(p.id, (Decimal(0), Decimal(0)))[0], Decimal(0)) / FORECAST_DAYS
-        days_left = (max(stock, Decimal(0)) / daily).quantize(Decimal("0.1")) if daily > 0 else None
+        exact = max(stock, Decimal(0)) / daily if daily > 0 else None
         low = p.id in low_ids
-        if low or (days_left is not None and days_left < USAGE_DAYS):
+        if low or (exact is not None and exact < USAGE_DAYS):  # same as floor(exact) < 7
             out[area].running_out.append(RunOutItem(**unit, total_qty_base=stock, daily_base=daily.quantize(Decimal("0.001")),
-                                                    days_left=days_left, is_low=low))
+                                                    days_left=math.floor(exact) if exact is not None else None, is_low=low))
+            order[p.id] = exact
     for a in out.values():
         a.top.sort(key=lambda x: (-x.fact_base / x.unit_size, -x.ideal_base / x.unit_size, x.name.lower()))  # in bottles, kg, pcs: ml and pcs don't compare
         a.top = a.top[:TOP]
-        a.running_out.sort(key=lambda x: (x.days_left is None, x.days_left or 0, x.name.lower()))
+        a.running_out.sort(key=lambda x: (order[x.product_id] is None, order[x.product_id] or 0, x.name.lower()))
         a.running_out = a.running_out[:TOP]
     return out

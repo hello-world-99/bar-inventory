@@ -30,6 +30,13 @@ def period_start(db: Session, days: int):
     return sales.day_start(db, sales.current_business_day(db) - timedelta(days=days - 1))
 
 
+def _window(db: Session, days: int, closed: bool) -> list:
+    if not closed:
+        return [StockMovement.doc_date >= period_start(db, days)]
+    today = sales.current_business_day(db)
+    return [StockMovement.doc_date >= sales.day_start(db, today - timedelta(days=days)), StockMovement.doc_date < sales.day_start(db, today)]
+
+
 def usage(db: Session, days: int, *, by_location: bool) -> dict[tuple, tuple[Decimal, Decimal]]:
     """{(product_id,) or (product_id, location_id): (used, count_loss)} for the last `days` business days."""
     orig = aliased(StockDocument)
@@ -53,8 +60,9 @@ def usage(db: Session, days: int, *, by_location: bool) -> dict[tuple, tuple[Dec
     return {k: (v[0], v[1]) for k, v in out.items()}
 
 
-def fact_and_ideal(db: Session, days: int) -> dict[int, tuple[Decimal, Decimal]]:
+def fact_and_ideal(db: Session, days: int, *, closed: bool = False) -> dict[int, tuple[Decimal, Decimal]]:
     """{product_id: (fact, ideal)} over all locations for the last `days` business days (owner, replies 139-141, variant A).
+    closed=True: the `days` CLOSED business days before today's, today's unfinished day left out (owner, reply 145).
 
     fact  — everything that really left the stock: write-offs of every reason (POS included) and count shortages,
             net of reversals and count surpluses; the same as used + count above.
@@ -77,7 +85,7 @@ def fact_and_ideal(db: Session, days: int) -> dict[int, tuple[Decimal, Decimal]]
         )
         .join(StockDocument, StockDocument.id == StockMovement.document_id)
         .outerjoin(orig, orig.id == StockDocument.reversal_of)
-        .where(StockMovement.doc_date >= period_start(db, days), is_fact)
+        .where(*_window(db, days, closed), is_fact)
         .group_by(StockMovement.product_id)
     ).all()
     return {pid: (-Decimal(f), -Decimal(i)) for pid, f, i in rows}  # movements are negative when stock leaves

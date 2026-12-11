@@ -1,5 +1,6 @@
 """Category area (kitchen / bar) and per-location minimums (agent-room replies 135-138)."""
 
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from tests.test_posting import receipt, world  # noqa: F401  (fixture)
@@ -74,9 +75,12 @@ def test_low_at_location_flags_product_and_dashboard(client, admin_h, staff_h, w
 from tests.test_sales import FULL_STOCK, REFERENCE, kitchen, post, stock_up, upload  # noqa: E402, F401  (fixture)
 
 
-def _wo(client, h, k, sku, qty, unit=None):
+def _wo(client, h, k, sku, qty, unit=None, yesterday=False):
     line = {"product_id": k[sku], "location_id": k["loc"], "qty": str(qty)} | ({"qty_unit": unit} if unit else {})
-    r = client.post(f"{P}/write-offs", json={"id": str(__import__("uuid").uuid4()), "reason": "breakage", "lines": [line]}, headers=h)
+    body = {"id": str(__import__("uuid").uuid4()), "reason": "breakage", "lines": [line]}
+    if yesterday:  # 24 h back is always the previous business day: a closed day
+        body["doc_date"] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    r = client.post(f"{P}/write-offs", json=body, headers=h)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -86,7 +90,9 @@ def test_usage_fact_against_ideal_and_running_out_by_area(client, admin_h, staff
     rep = upload(client, staff_h).json()
     assert post(client, staff_h, rep, kitchen["loc"], acknowledge_unmapped=True).status_code == 200  # ideal = REFERENCE
     _wo(client, admin_h, kitchen, "KIT-FRIES", 100, "g")  # breakage: fact only
-    _wo(client, admin_h, kitchen, "KIT-FISH", 15)  # fish: 20 - 4 - 15 = 1 left
+    _wo(client, admin_h, kitchen, "KIT-FISH", 15, yesterday=True)  # fish: 20 - 4 - 15 = 1 left
+    _wo(client, admin_h, kitchen, "KIT-WINGS", 800, "g", yesterday=True)  # wings: closed fact 600 + 800 = 1400 g, 100 g a day
+    _wo(client, admin_h, kitchen, "KIT-WINGS", 2901, "g")  # today: lowers the stock to 699 g, not the average (reply 145)
     undone = _wo(client, admin_h, kitchen, "KIT-PHILLY-BUN", 3)
     r = client.post(f"{P}/documents/{undone}/reverse", json={"id": str(__import__("uuid").uuid4())}, headers=admin_h)
     assert r.status_code == 201, r.text  # reversed: no usage
@@ -98,11 +104,14 @@ def test_usage_fact_against_ideal_and_running_out_by_area(client, admin_h, staff
     assert top["KIT-FRIES"] == (Decimal(2125), REFERENCE["KIT-FRIES"])
     assert top["KIT-FISH"] == (Decimal(19), Decimal(4))
     assert top["KIT-PHILLY-BUN"] == (Decimal(2), Decimal(2))
-    assert top["KIT-WINGS"] == (REFERENCE["KIT-WINGS"], REFERENCE["KIT-WINGS"])
+    assert top["KIT-WINGS"] == (Decimal(600 + 800 + 2901), REFERENCE["KIT-WINGS"])  # 7 days: today included
 
     out = d["usage"]["kitchen"]["running_out"]
-    assert out[0]["sku"] == "KIT-FISH" and Decimal(out[0]["days_left"]) == Decimal("0.7")  # 1 / (19 / 14)
-    assert all(x["days_left"] is None or Decimal(x["days_left"]) < 7 or x["is_low"] for x in out)
+    by = {x["sku"]: x for x in out}
+    assert out[0]["sku"] == "KIT-FISH" and by["KIT-FISH"]["days_left"] == 0  # 1 / (19 / 14) = 0.74, whole days down
+    assert Decimal(by["KIT-WINGS"]["daily_base"]) == 100 and by["KIT-WINGS"]["days_left"] == 6  # 699 / 100 = 6.99
+    assert out.index(by["KIT-FISH"]) < out.index(by["KIT-WINGS"])
+    assert all(x["days_left"] is None or x["days_left"] < 7 or x["is_low"] for x in out)
 
     # a category moved to the bar moves its products; an area of none leaves them out
     cat = next(c for c in client.get(f"{P}/categories", headers=admin_h).json() if c["code"] == "kitchen")["id"]
