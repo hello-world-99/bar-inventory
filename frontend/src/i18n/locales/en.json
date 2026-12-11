@@ -534,7 +534,14 @@
     "other": "Other places",
     "edit": "Edit location",
     "deleteTitle": "Delete {{name}}?",
-    "deleteWarning": "{{name}} will be deleted together with its bar and kitchen. Only a location with nothing recorded at it (no stock, documents, counts or POS days) can be deleted."
+    "deleteWarning": "{{name}} will be deleted together with its bar and kitchen. Only a location with nothing recorded at it (no stock, documents, counts or POS days) can be deleted; one with history can be archived.",
+    "archive": "Archive",
+    "restore": "Restore",
+    "archived": "Archived",
+    "archiveTitle": "Archive {{name}}?",
+    "archiveText": "{{name}} with its bar and kitchen will be hidden: from the Stock menu, the dashboard, places in documents and counts, and POS uploads. Its documents and history stay. Its stock must be zero. You can restore it under \"Show inactive\".",
+    "restoreTitle": "Restore {{name}}?",
+    "restoreText": "{{name}} with its bar and kitchen comes back to the Stock menu, the dashboard and POS uploads."
   },
   "site": {
     "view": "View",

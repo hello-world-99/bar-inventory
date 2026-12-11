@@ -99,6 +99,9 @@ export function LocationsPage() {
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [confirm, setConfirm] = useState<Location | null>(null);
   const [removing, setRemoving] = useState<{ id: number; name: string } | null>(null);
+  const [archiving, setArchiving] = useState<{ id: number; name: string; restore: boolean } | null>(null);
+  const allSites = useQuery({ queryKey: ["sites", "all"], queryFn: () => api<Site[]>("/sites?active=all") });
+  const siteActive = new Map((allSites.data ?? []).map((s) => [s.id, s.is_active]));
   const locs = useQuery({
     queryKey: ["locations", showInactive ? "all" : "active"],
     queryFn: () => api<Location[]>(`/locations?active=${showInactive ? "all" : "active"}`),
@@ -118,6 +121,17 @@ export function LocationsPage() {
       setRemoving(null);
       void qc.invalidateQueries({ queryKey: ["locations"] });
       void qc.invalidateQueries({ queryKey: ["sites"] });
+    },
+  });
+
+  // a site with history is hidden, not deleted; Restore brings it back (owner, reply 180)
+  const archive = useMutation({
+    mutationFn: (a: { id: number; restore: boolean }) => api<Site>(`/sites/${a.id}/${a.restore ? "restore" : "archive"}`, { method: "POST" }),
+    onSuccess: () => {
+      setArchiving(null);
+      void qc.invalidateQueries({ queryKey: ["locations"] });
+      void qc.invalidateQueries({ queryKey: ["sites"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -149,16 +163,33 @@ export function LocationsPage() {
       )}
       {/* a location is a site (HQ, C2); its bar and kitchen are inside it (owner, reply 159) */}
       <div className="grid gap-3 md:grid-cols-2">
-        {groups(locs.data ?? []).map(([siteName, list]) => (
-          <Card key={siteName ?? "-"} className="p-0">
+        {groups(locs.data ?? []).map(([siteName, list]) => {
+          const siteId = list[0].site_id;
+          const archived = siteId !== null && siteActive.get(siteId) === false;
+          return (
+          <Card key={siteName ?? "-"} className={cn("p-0", archived && "opacity-70")}>
             <div className="flex items-baseline justify-between gap-2 border-b border-zinc-100 px-4 py-3">
-              <h2 className="truncate text-lg font-semibold">{siteName ?? t("sites.other")}</h2>
+              <h2 className="flex min-w-0 items-center gap-2 text-lg font-semibold">
+                <span className="truncate">{siteName ?? t("sites.other")}</span>
+                {archived && <Badge>{t("sites.archived")}</Badge>}
+              </h2>
               <span className="flex shrink-0 items-baseline gap-2 text-sm text-zinc-500">
                 {t("locations.productCount", { count: list.reduce((n, l) => n + l.product_count, 0) })}
-                {manage && siteName !== null && list[0].site_id !== null && (
+                {manage && siteName !== null && siteId !== null && (
                   <>
-                    <Button variant="ghost" onClick={() => setRenaming({ id: list[0].site_id!, name: siteName })}>
-                      {t("common.edit")}
+                    {!archived && (
+                      <Button variant="ghost" onClick={() => setRenaming({ id: siteId, name: siteName })}>
+                        {t("common.edit")}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        archive.reset();
+                        setArchiving({ id: siteId, name: siteName, restore: archived });
+                      }}
+                    >
+                      {archived ? t("sites.restore") : t("sites.archive")}
                     </Button>
                     <Button
                       variant="ghost"
@@ -195,7 +226,7 @@ export function LocationsPage() {
                         </Button>
                       )}
                       {/* a site's bar and kitchen cannot be removed (reply 162); places outside the sites as before */}
-                      {(!l.site_id || !l.is_active) && (
+                      {(!l.site_id || (!l.is_active && !archived)) && (
                         <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>
                           {l.is_active ? t("common.deactivate") : t("common.activate")}
                         </Button>
@@ -206,7 +237,8 @@ export function LocationsPage() {
               ))}
             </ul>
           </Card>
-        ))}
+          );
+        })}
       </div>
       {renaming && (
         <Modal title={t("sites.edit")} onClose={() => setRenaming(null)}>
@@ -221,6 +253,31 @@ export function LocationsPage() {
       {editing && (
         <Modal title={editing === "new" ? t("locations.new") : t("locations.edit")} onClose={() => setEditing(null)}>
           <LocationForm loc={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />
+        </Modal>
+      )}
+      {archiving && (
+        <Modal
+          title={t(archiving.restore ? "sites.restoreTitle" : "sites.archiveTitle", { name: archiving.name })}
+          onClose={() => setArchiving(null)}
+        >
+          <p className="text-sm text-zinc-700">{t(archiving.restore ? "sites.restoreText" : "sites.archiveText", { name: archiving.name })}</p>
+          {archive.error && (
+            <div className="mt-3">
+              <Alert>{errorMessage(archive.error, t)}</Alert>
+            </div>
+          )}
+          <div className="mt-5 flex gap-2">
+            <Button
+              variant={archiving.restore ? "primary" : "danger"}
+              disabled={archive.isPending}
+              onClick={() => archive.mutate({ id: archiving.id, restore: archiving.restore })}
+            >
+              {archiving.restore ? t("sites.restore") : t("sites.archive")}
+            </Button>
+            <Button variant="secondary" onClick={() => setArchiving(null)}>
+              {t("common.cancel")}
+            </Button>
+          </div>
         </Modal>
       )}
       {removing && (

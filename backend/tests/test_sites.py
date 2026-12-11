@@ -144,7 +144,8 @@ def test_a_site_without_an_active_bar_cannot_write_off_bar_items(client, engine,
     assert rep["missing_places"] == ["bar"]
     r = post(client, staff_h, rep, acknowledge_unmapped=True)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "no_place"
-    assert client.patch(f"{P}/sites/{kitchen['site']}", json={"is_active": False}, headers=admin_h).status_code == 200
+    with engine.begin() as c:  # an archived site (Archive itself is tested below)
+        c.execute(text("UPDATE sites SET is_active = false WHERE id = :i"), {"i": kitchen["site"]})
     r = upload(client, staff_h, site_id=kitchen["site"], day=yesterday(client, staff_h).replace(day=1))
     assert r.status_code == 422 and r.json()["detail"]["code"] == "inactive_site"
 
@@ -283,3 +284,44 @@ def test_dashboard_counts_low_stock_per_site(client, admin_h, staff_h, kitchen):
                                                                                  {"location_id": c2["bar"], "min_stock_base": "1"}]}, headers=admin_h)
     d = client.get(f"{P}/dashboard", headers=staff_h).json()
     assert {s["name"]: s["low_count"] for s in d["sites"]} == {"HQ": 1, "C2": 1}  # one product, counted once per site
+
+
+def test_archive_hides_a_site_with_history_and_restore_brings_it_back(client, admin_h, manager_h, staff_h, kitchen):
+    """Archive is its own button (owner, reply 180): a site with history is hidden, its documents stay; Restore."""
+    fish = kitchen["KIT-FISH"]
+    c2 = site(client, admin_h, "C2")
+    w = {"fish": fish, "c2": c2["kitchen"]}
+    doc = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [
+        {"product_id": fish, "location_id": c2["kitchen"], "qty": "2", "unit_price": "0"}]}, headers=admin_h)
+    assert doc.status_code == 201, doc.text
+
+    assert client.post(f"{P}/sites/{c2['id']}/archive", headers=manager_h).status_code == 403
+    r = client.post(f"{P}/sites/{c2['id']}/archive", headers=admin_h)  # still holds the fish
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "site_has_stock" and r.json()["detail"]["count"] == 1
+    r = client.patch(f"{P}/sites/{c2['id']}", json={"is_active": False}, headers=admin_h)  # the same checks on PATCH
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "site_has_stock"
+    off = client.post(f"{P}/write-offs", json={"id": str(uuid.uuid4()), "reason": "breakage",
+                                               "lines": [{"product_id": fish, "location_id": c2["kitchen"], "qty": "2"}]}, headers=admin_h)
+    assert off.status_code == 201, off.text
+    inv = start(client, staff_h, w, location="c2")
+    r = client.post(f"{P}/sites/{c2['id']}/archive", headers=admin_h)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "site_counting"
+    assert client.post(f"{P}/inventories/{inv['id']}/cancel", headers=admin_h).status_code == 200
+
+    r = client.delete(f"{P}/sites/{c2['id']}", headers=admin_h)  # history: Delete refuses and points to Archive
+    assert r.status_code == 409 and "Archive" in r.json()["detail"]["message"]
+    r = client.post(f"{P}/sites/{c2['id']}/archive", headers=admin_h)
+    assert r.status_code == 200, r.text
+    assert not r.json()["is_active"] and not any(p["is_active"] for p in r.json()["places"])
+    assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ"]  # gone from the Stock menu
+    assert [s["name"] for s in client.get(f"{P}/dashboard", headers=staff_h).json()["sites"]] == ["HQ"]
+    assert upload(client, staff_h, site_id=c2["id"]).status_code == 422  # no POS reports for it
+    assert client.get(f"{P}/documents/{doc.json()['id']}", headers=staff_h).status_code == 200  # its documents still open
+    r = client.post(f"{P}/sites/{kitchen['site']}/archive", headers=admin_h)  # HQ is now the last one
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "last_site"
+
+    assert client.post(f"{P}/sites/{c2['id']}/restore", headers=manager_h).status_code == 403
+    r = client.post(f"{P}/sites/{c2['id']}/restore", headers=admin_h)
+    assert r.status_code == 200 and r.json()["is_active"]
+    assert sorted(p["kind"] for p in r.json()["places"] if p["is_active"]) == ["bar", "kitchen"]
+    assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ", "C2"]

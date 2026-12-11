@@ -582,7 +582,7 @@ def pending_days(db: Session, location_id: int) -> tuple[date | None, list[date]
     would show them as a shortage (reply 32, P3). Places outside the sites and sites that never had a POS report
     written off get no warning."""
     loc = db.get(Location, location_id)
-    if loc is None or loc.site_id is None:
+    if loc is None or loc.site_id is None or not db.get(Site, loc.site_id).is_active:  # an archived site waits for nothing
         return None, [], 0
     of_site = (SalesImport.site_id == loc.site_id, SalesImport.status.in_(DONE))
     last = db.scalar(select(func.max(SalesImport.sales_date)).where(*of_site))

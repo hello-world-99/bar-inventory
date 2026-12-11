@@ -18,6 +18,7 @@ from app.services import usage as usage_service
 from app.services.posting import to_won, usd_rate
 from app.models import (
     Category,
+    DocStatus,
     Inventory,
     InventoryLine,
     InventoryStatus,
@@ -29,6 +30,7 @@ from app.models import (
     SalesImportUsage,
     Site,
     StockBalance,
+    StockDocument,
     StockDocumentLine,
     StockMovement,
     Unit,
@@ -213,9 +215,74 @@ def update_site(site_id: int, body: SiteUpdate, _: SiteAdmin, db: DbSession) -> 
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
     if body.name is not None:
         site.name = body.name
-    if body.is_active is not None:
-        site.is_active = body.is_active
+    if body.is_active is False and site.is_active:
+        _archive(db, site)  # same checks as the Archive button
+    elif body.is_active and not site.is_active:
+        _restore(db, site)
     _commit(db)
+    return _site_out(db, [site])[0]
+
+
+def _locked_site(db: Session, site_id: int) -> Site:
+    site = db.get(Site, site_id, with_for_update=True)
+    if site is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
+    return site
+
+
+def _not_last(db: Session, site: Site, action: str) -> None:
+    if site.is_active and not db.scalar(select(exists().where(Site.is_active, Site.id != site.id))):
+        # without a site the Stock menu is empty and POS reports have nowhere to go (reply 178)
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "last_site", "message": f"{site.name} is the only location; it cannot be {action}"})
+
+
+def _archive(db: Session, site: Site) -> None:
+    """Hide a site with history and its bar and kitchen (owner, reply 180); documents and the journal stay."""
+    _not_last(db, site, "archived")
+    places = list(db.scalars(select(Location.id).where(Location.site_id == site.id)))
+    held = db.scalar(select(func.count()).select_from(StockBalance).where(StockBalance.location_id.in_(places), StockBalance.qty_base != 0)) or 0
+    if held:
+        # hidden stock would still count in the product's total and its overall minimum, with nowhere to see it
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_has_stock", "count": held,
+                                                       "message": f"{site.name} still holds stock: move or write off {held} item(s) first"})
+    if db.scalar(select(exists().where(Inventory.location_id.in_(places), Inventory.status == InventoryStatus.in_progress))):
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_counting", "message": f"A count is in progress at {site.name}; complete or cancel it first"})
+    drafts = (select(StockDocumentLine.id).join(StockDocument, StockDocument.id == StockDocumentLine.document_id)
+              .where(StockDocument.status == DocStatus.draft,
+                     or_(StockDocumentLine.location_from_id.in_(places), StockDocumentLine.location_to_id.in_(places))))
+    if db.scalar(select(exists(drafts))):
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_drafts", "message": f"{site.name} has draft documents; post or delete them first"})
+    site.is_active = False
+    for loc in db.scalars(select(Location).where(Location.id.in_(places), Location.is_active)):
+        loc.is_active = False
+
+
+def _restore(db: Session, site: Site) -> None:
+    """Bring an archived site back with one bar and one kitchen (the latest of each)."""
+    site.is_active = True
+    for kind in (LocationKind.bar, LocationKind.kitchen):
+        if db.scalar(select(exists().where(Location.site_id == site.id, Location.kind == kind, Location.is_active))):
+            continue
+        latest = db.scalar(select(Location).where(Location.site_id == site.id, Location.kind == kind).order_by(Location.id.desc()).limit(1))
+        if latest is not None:
+            latest.is_active = True
+
+
+@router.post("/sites/{site_id}/archive", response_model=SiteOut)
+def archive_site(site_id: int, _: SiteAdmin, db: DbSession) -> SiteOut:
+    site = _locked_site(db, site_id)
+    if site.is_active:
+        _archive(db, site)
+        _commit(db)
+    return _site_out(db, [site])[0]
+
+
+@router.post("/sites/{site_id}/restore", response_model=SiteOut)
+def restore_site(site_id: int, _: SiteAdmin, db: DbSession) -> SiteOut:
+    site = _locked_site(db, site_id)
+    if not site.is_active:
+        _restore(db, site)
+        _commit(db)
     return _site_out(db, [site])[0]
 
 
@@ -236,16 +303,12 @@ def _site_in_use(db: Session, site_id: int, places: list[int]) -> str | None:
 @router.delete("/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_site(site_id: int, _: SiteAdmin, db: DbSession) -> None:
     """Delete a site with its bar and kitchen (owner, reply 177) - only one with nothing recorded at it."""
-    site = db.get(Site, site_id, with_for_update=True)
-    if site is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
-    if site.is_active and not db.scalar(select(exists().where(Site.is_active, Site.id != site_id))):
-        # without a site the Stock menu is empty and POS reports have nowhere to go (reply 178)
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "last_site", "message": f"{site.name} is the only location; it cannot be deleted"})
+    site = _locked_site(db, site_id)
+    _not_last(db, site, "deleted")
     places = list(db.scalars(select(Location.id).where(Location.site_id == site_id)))
     used = _site_in_use(db, site_id, places)
     if used:
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_in_use", "message": f"{site.name} has history ({used}); it cannot be deleted"})
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_in_use", "message": f"{site.name} has history ({used}); it cannot be deleted. Use Archive to hide it"})
     if places:
         db.execute(delete(ProductLocationMin).where(ProductLocationMin.location_id.in_(places)))
         db.execute(delete(StockBalance).where(StockBalance.location_id.in_(places)))  # zero rows only, checked above
