@@ -105,3 +105,16 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
     assert [w["business_date"] for w in week] == [(day - timedelta(days=i)).isoformat() for i in range(7)]
     assert (week[0]["count_status"], week[1]["count_status"], week[2]["count_status"]) == ("completed", "completed", None)
     assert_journal_consistent(db)
+
+
+def test_any_kitchen_count_lists_all_its_positions(client, admin_h, staff_h, kitchen):
+    """A count of a kitchen is one list of all its positions (owner, reply 194): shelf, kitchen norms, place minimums."""
+    stock_up(client, admin_h, kitchen, {"KIT-FISH": 2})
+    client.patch(f"{P}/products/{kitchen['KIT-PHILLY-BUN']}", json={"location_mins": [{"location_id": kitchen["loc"], "min_stock_base": "1"}]}, headers=admin_h)
+    r = client.post(f"{P}/inventories", json={"location_id": kitchen["loc"]}, headers=staff_h)
+    assert r.status_code == 201, r.text
+    lines = {x["product_id"] for x in r.json()["lines"]}
+    assert {kitchen["KIT-FISH"], kitchen["KIT-FRIES"], kitchen["KIT-WINGS"], kitchen["KIT-PHILLY-BUN"]} <= lines
+    assert r.json()["business_date"] is None  # an ordinary count, not the evening one
+    bar = client.post(f"{P}/inventories", json={"location_id": kitchen["bar"]}, headers=staff_h).json()
+    assert bar["lines"] == []  # the bar keeps its shelf only

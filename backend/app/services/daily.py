@@ -25,15 +25,10 @@ from app.core.units import QTY_QUANT
 from app.models import (
     DocType,
     Inventory,
-    InventoryLine,
     InventoryStatus,
     Location,
     LocationKind,
-    PosItem,
-    PosItemComponent,
-    PosStation,
     Product,
-    ProductLocationMin,
     SalesImport,
     SalesImportStatus,
     Site,
@@ -62,25 +57,11 @@ def daily_count(db: Session, location_id: int, day: date) -> Inventory | None:
 
 
 def start(db: Session, user: User, location_id: int) -> Inventory:
-    """Today's count of a kitchen: its shelf (every product with stock there), the products of the kitchen norms and
-    those with a minimum at this kitchen. Completed without zeroing: a product left uncounted keeps its stock."""
+    """Today's count of a kitchen (its list: inventory.start). Completed without zeroing: a product left uncounted
+    keeps its stock."""
     loc, _site = kitchen(db, location_id, active=True)
     day = sales.current_business_day(db)
     inv = inventory_service.start(db, user, loc.id, f"Daily count {day.isoformat()}", business_date=day)
-    have = set(db.scalars(select(InventoryLine.product_id).where(InventoryLine.inventory_id == inv.id)))
-    norm = db.scalars(
-        select(PosItemComponent.product_id).distinct()
-        .join(PosItem, PosItem.id == PosItemComponent.pos_item_id)
-        .join(Product, Product.id == PosItemComponent.product_id)
-        .where(PosItem.station == PosStation.kitchen, Product.is_active)
-        .order_by(PosItemComponent.product_id)
-    )
-    mins = db.scalars(
-        select(ProductLocationMin.product_id).join(Product, Product.id == ProductLocationMin.product_id)
-        .where(ProductLocationMin.location_id == loc.id, Product.is_active)
-    )
-    db.add_all(InventoryLine(inventory_id=inv.id, product_id=pid, expected_at_start_base=Decimal(0), version=1)
-               for pid in sorted(set(norm) | set(mins)) if pid not in have)
     db.flush()
     return inv
 

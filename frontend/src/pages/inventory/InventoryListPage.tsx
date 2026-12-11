@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
 import { LocationSelect, useActiveLocations } from "@/components/pickers";
@@ -46,29 +46,48 @@ export function InventoryListPage() {
           <p className="text-sm text-zinc-500">{t("inventory.empty")}</p>
         </Card>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {list.data?.map((inv) => (
-          <button key={inv.id} type="button" onClick={() => nav(`/inventory/${inv.id}`)} className="text-left">
-            <Card className="h-full transition-colors hover:border-zinc-400">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="font-semibold">{inv.location_name}</h2>
-                  <p className="text-xs text-zinc-500">
-                    #{inv.id} · {dt(inv.started_at)} · {inv.started_by_name}
-                  </p>
-                </div>
-                <Badge tone={statusTone(inv.status)}>{t(`inventory.status.${inv.status}`)}</Badge>
-              </div>
-              <p className="mt-3 text-sm text-zinc-600">{t("inventory.progress", { counted: inv.counted_count, total: inv.line_count })}</p>
-              {inv.closed_at && inv.status !== "in_progress" && (
-                <p className="mt-1 text-xs text-zinc-500">
-                  {t(`inventory.closedBy.${inv.status}`, { when: dt(inv.closed_at), who: inv.closed_by_name })}
-                </p>
-              )}
-            </Card>
-          </button>
-        ))}
-      </div>
+      {/* counts as a list, newest first (owner, reply 194) */}
+      {!!list.data?.length && (
+        <Card className="overflow-x-auto p-0">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-zinc-500">
+              <tr className="border-b border-zinc-100">
+                <th className="px-3 py-2 font-medium">{t("inventory.colDate")}</th>
+                <th className="px-3 py-2 font-medium">{t("docs.location")}</th>
+                <th className="px-3 py-2 font-medium">{t("inventory.colKind")}</th>
+                <th className="px-3 py-2 font-medium">{t("inventory.colStatus")}</th>
+                <th className="px-3 py-2 text-right font-medium">{t("inventory.colProgress")}</th>
+                <th className="hidden px-3 py-2 font-medium md:table-cell">{t("inventory.colBy")}</th>
+                <th className="hidden px-3 py-2 font-medium lg:table-cell">{t("inventory.colClosed")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {list.data.map((inv) => (
+                <tr key={inv.id} className="cursor-pointer hover:bg-zinc-50" onClick={() => nav(`/inventory/${inv.id}`)}>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <Link to={`/inventory/${inv.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                      {inv.business_date ?? dt(inv.started_at, { dateStyle: "medium" })}
+                    </Link>
+                    <span className="ml-1 text-xs text-zinc-400">#{inv.id}</span>
+                  </td>
+                  <td className="px-3 py-2">{inv.location_name}</td>
+                  <td className="px-3 py-2 text-zinc-600">{inv.business_date ? t("inventory.kindDaily") : t("inventory.kindFull")}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={statusTone(inv.status)}>{t(`inventory.status.${inv.status}`)}</Badge>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                    {inv.counted_count} / {inv.line_count}
+                  </td>
+                  <td className="hidden px-3 py-2 text-zinc-600 md:table-cell">{inv.started_by_name}</td>
+                  <td className="hidden px-3 py-2 text-xs text-zinc-500 lg:table-cell">
+                    {inv.closed_at && inv.status !== "in_progress" ? t(`inventory.closedBy.${inv.status}`, { when: dt(inv.closed_at), who: inv.closed_by_name }) : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
       {starting && (
         <Modal title={t("inventory.start")} onClose={() => setStarting(false)}>
           <div className="space-y-4">

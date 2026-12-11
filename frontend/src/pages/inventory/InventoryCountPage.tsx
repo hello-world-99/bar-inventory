@@ -88,139 +88,148 @@ function usePendingCounts(inventoryId: number, userId: number, onSent: () => voi
   return { pending, problems, save };
 }
 
-function CountInput({ line, onSave, disabled }: { line: Pick<InventoryLine, "unit" | "base_unit" | "unit_size" | "counted_base">; onSave: (parts: { qty: string; qty_unit: Unit }[]) => void; disabled?: boolean }) {
-  const { t } = useTranslation();
-  const inner = CONTAINERS[line.unit]; // bottles: full + open ml; packs: full + open g
-  const isBottle = !!inner;
-  const [full, setFull] = useState("");
-  const [open, setOpen] = useState("");
-  const [qty, setQty] = useState("");
-  const [unit, setUnit] = useState<Unit>(line.unit);
-  const units = inputUnits(line);
+type Parts = { qty: string; qty_unit: Unit }[];
 
-  function submit() {
-    if (isBottle) {
-      const f = full.trim() || "0";
-      const o = open.trim() || "0";
-      if (!isNum(f) || !isNum(o) || (full.trim() === "" && open.trim() === "")) return;
-      onSave([{ qty: f, qty_unit: line.unit }, { qty: o, qty_unit: inner! }]);
-      setFull("");
-      setOpen("");
-    } else {
-      if (!isNum(qty)) return;
-      onSave([{ qty, qty_unit: unit }]);
-      setQty("");
-    }
-  }
-
-  return (
-    <form
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      {isBottle ? (
-        <>
-          <label className="text-xs text-zinc-500">
-            {t(line.unit === "pack" ? "inventory.fullPacks" : "inventory.fullBottles")}
-            <Input inputMode="decimal" className="mt-1 w-24" value={full} onChange={(e) => setFull(e.target.value.replace(",", "."))} disabled={disabled} />
-          </label>
-          <span className="pb-2 text-zinc-400">+</span>
-          <label className="text-xs text-zinc-500">
-            {t(line.unit === "pack" ? "inventory.openG" : "inventory.openMl", { size: plain(new Big(line.unit_size)) })}
-            <Input inputMode="decimal" className="mt-1 w-28" value={open} onChange={(e) => setOpen(e.target.value.replace(",", "."))} disabled={disabled} />
-          </label>
-        </>
-      ) : (
-        <label className="text-xs text-zinc-500">
-          {t("inventory.counted")}
-          <div className="mt-1 flex gap-2">
-            <Input inputMode="decimal" className="w-28" value={qty} onChange={(e) => setQty(e.target.value.replace(",", "."))} disabled={disabled} />
-            {units.length > 1 && (
-              <Select className="w-20" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} disabled={disabled}>
-                {units.map((u) => (
-                  <option key={u} value={u}>
-                    {t(`units.short.${u}`)}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {units.length === 1 && <span className="self-center text-sm text-zinc-500">{t(`units.short.${line.unit}`)}</span>}
-          </div>
-        </label>
-      )}
-      <Button type="submit" disabled={disabled}>
-        {line.counted_base === null ? t("common.save") : t("inventory.recount")}
-      </Button>
-    </form>
-  );
+/** Focus the first input of row `i` (Enter moves down the list, owner reply 194). */
+function focusRow(i: number): boolean {
+  const el = document.querySelector<HTMLInputElement>(`[data-count-row="${i}"]`);
+  el?.focus();
+  return !!el;
 }
 
-function LineCard({ line, editable, pending, problem, onSave, onClear }: {
-  line: InventoryLine; editable: boolean; pending?: PendingCount; problem?: string;
-  onSave: (parts: { qty: string; qty_unit: Unit }[]) => void; onClear: () => void;
+/**
+ * One product of the count as a row of a plain list with its input(s) (owner, reply 194: "all positions in a list,
+ * I just type the numbers"). Enter or leaving the row saves; Enter also goes to the next row. Empty = not counted.
+ */
+function CountRow({ line, index, editable, pending, problem, onSave, onClear }: {
+  line: InventoryLine; index: number; editable: boolean; pending?: PendingCount; problem?: string;
+  onSave: (parts: Parts) => void; onClear: () => void;
 }) {
   const { t } = useTranslation();
   const qty = useQty();
   const dt = useDateTime();
+  const inner = CONTAINERS[line.unit]; // bottles: full + open ml; packs: full + open g
+  const [full, setFull] = useState("");
+  const [open, setOpen] = useState("");
+  const [value, setValue] = useState("");
+  const [unit, setUnit] = useState<Unit>(line.unit);
+  const units = inputUnits(line);
   const counted = line.counted_base !== null;
   const diff = line.diff_base !== null ? new Big(line.diff_base) : null;
+  const canType = editable && line.product_active;
+
+  function submit(): boolean {
+    if (inner) {
+      if (full.trim() === "" && open.trim() === "") return false;
+      const f = full.trim() || "0";
+      const o = open.trim() || "0";
+      if (!isNum(f) || !isNum(o)) return false;
+      onSave([{ qty: f, qty_unit: line.unit }, { qty: o, qty_unit: inner }]);
+      setFull("");
+      setOpen("");
+      return true;
+    }
+    if (!isNum(value)) return false;
+    onSave([{ qty: value, qty_unit: unit }]);
+    setValue("");
+    return true;
+  }
+  const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (!focusRow(index + 1)) submit(); // moving on blurs this row, and leaving the row saves it (once)
+  };
+  const num = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(",", "."));
+
   return (
-    <Card className={cn("p-4 sm:p-4", counted && "border-emerald-200 bg-emerald-50/30", !line.product_active && "opacity-60")}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="font-medium">{line.product_name}</div>
-          <div className="text-xs text-zinc-500">{line.product_sku}</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {line.expected_base !== null && (
-            <span className="text-zinc-500">
-              {t("inventory.expected")}: <span className="font-medium text-zinc-800">{qty(line.expected_base, line).main}</span>
-            </span>
-          )}
-          {counted && (
-            <span>
-              {t("inventory.counted")}: <span className="font-semibold">{qty(line.counted_base!, line).main}</span>
-            </span>
-          )}
-          {diff && !diff.eq(0) && (
-            <Badge tone={diff.lt(0) ? "red" : "green"}>
-              {diff.gt(0) ? "+" : ""}
-              {qty(line.diff_base!, line).main}
-            </Badge>
-          )}
-          {diff && diff.eq(0) && <Badge tone="green">{t("inventory.match")}</Badge>}
-          {pending && (
-            <Badge tone="amber">
-              <CloudOff className="mr-1 h-3 w-3" />
-              {t("inventory.pending")}
-            </Badge>
-          )}
-        </div>
-      </div>
-      {counted && line.counted_at && (
-        <p className="mt-1 text-xs text-zinc-500">
-          {t("inventory.countedBy", { who: line.counted_by_name, when: dt(line.counted_at) })}
-          {editable && (
-            <button type="button" className="ml-2 underline hover:text-zinc-800" onClick={onClear}>
-              {t("inventory.clear")}
-            </button>
-          )}
-        </p>
+    <div
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_minmax(11rem,auto)_9rem]",
+        counted && "bg-emerald-50/40",
+        !line.product_active && "opacity-60",
       )}
+      onBlur={(e) => {
+        if (canType && !e.currentTarget.contains(e.relatedTarget as Node | null)) submit(); // leaving the row saves what was typed
+      }}
+    >
+      <div className="min-w-0">
+        <div className="truncate font-medium">{line.product_name}</div>
+        <div className="truncate text-xs text-zinc-500">{line.product_sku}</div>
+      </div>
+      <div className="hidden text-right text-sm text-zinc-500 sm:block">{line.expected_base !== null ? qty(line.expected_base, line).main : ""}</div>
+      <div className="col-span-2 row-start-2 flex items-center gap-1.5 sm:col-span-1 sm:row-start-auto">
+        {canType &&
+          (inner ? (
+            <>
+              <Input
+                data-count-row={index}
+                inputMode="decimal"
+                className="w-20"
+                placeholder={t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
+                aria-label={t(line.unit === "pack" ? "inventory.fullPacks" : "inventory.fullBottles")}
+                value={full}
+                onChange={num(setFull)}
+                onKeyDown={keys}
+              />
+              <span className="text-zinc-400">+</span>
+              <Input
+                inputMode="decimal"
+                className="w-24"
+                placeholder={line.unit === "pack" ? "g" : "ml"}
+                aria-label={t(line.unit === "pack" ? "inventory.openG" : "inventory.openMl", { size: plain(new Big(line.unit_size)) })}
+                value={open}
+                onChange={num(setOpen)}
+                onKeyDown={keys}
+              />
+            </>
+          ) : (
+            <>
+              <Input data-count-row={index} inputMode="decimal" className="w-24" aria-label={t("inventory.counted")} value={value} onChange={num(setValue)} onKeyDown={keys} />
+              {units.length > 1 ? (
+                <Select className="w-20" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label={t("inventory.unit")}>
+                  {units.map((u) => (
+                    <option key={u} value={u}>
+                      {t(`units.short.${u}`)}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <span className="text-sm text-zinc-500">{t(`units.short.${line.unit}`)}</span>
+              )}
+            </>
+          ))}
+      </div>
+      <div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-1.5 text-sm sm:col-start-auto sm:row-start-auto">
+        {counted && (
+          <span className="font-semibold" title={line.counted_at ? t("inventory.countedBy", { who: line.counted_by_name, when: dt(line.counted_at) }) : undefined}>
+            {qty(line.counted_base!, line).main}
+          </span>
+        )}
+        {diff && !diff.eq(0) && (
+          <Badge tone={diff.lt(0) ? "red" : "green"}>
+            {diff.gt(0) ? "+" : ""}
+            {qty(line.diff_base!, line).main}
+          </Badge>
+        )}
+        {pending && (
+          <Badge tone="amber">
+            <CloudOff className="mr-1 h-3 w-3" />
+            {t("inventory.pending")}
+          </Badge>
+        )}
+        {counted && editable && (
+          <button type="button" className="text-xs text-zinc-500 underline hover:text-zinc-800" onClick={onClear}>
+            {t("inventory.clear")}
+          </button>
+        )}
+        {!counted && !pending && <span className="text-xs text-zinc-400">—</span>}
+      </div>
       {problem && (
-        <div className="mt-2">
+        <div className="col-span-full">
           <Alert>{problem}</Alert>
         </div>
       )}
-      {editable && line.product_active && (
-        <div className="mt-3">
-          <CountInput line={line} onSave={onSave} />
-        </div>
-      )}
-    </Card>
+    </div>
   );
 }
 
@@ -330,7 +339,7 @@ export function InventoryCountPage() {
 
   if (!inv) return <PageHeader title={q.error ? errorMessage(q.error, t) : t("common.loading")} />;
 
-  const saveLine = (productId: number, version: number | null) => (parts: { qty: string; qty_unit: Unit }[]) =>
+  const saveLine = (productId: number, version: number | null) => (parts: Parts) =>
     save({ key: `${invId}:${productId}`, entryId: uuidv4(), userId: user?.id ?? 0, inventoryId: invId, productId, parts, countedAt: new Date().toISOString(), version });
   const extraLine: InventoryLine | null =
     extra && !inv.lines.some((l) => l.product_id === extra.id)
@@ -390,14 +399,22 @@ export function InventoryCountPage() {
       </div>
       {editable && <p className="-mt-2 mb-4 text-xs text-zinc-500">{t("inventory.addHint")}</p>}
 
-      <div className="space-y-3">
+      {editable && <p className="mb-2 text-xs text-zinc-500">{t("inventory.listHint")}</p>}
+      <Card className="divide-y divide-zinc-100 p-0">
+        <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_minmax(11rem,auto)_9rem] gap-x-3 px-3 py-2 text-xs font-medium text-zinc-500 sm:grid">
+          <span>{t("daily.product")}</span>
+          <span className="text-right">{inv.blind ? "" : t("inventory.expected")}</span>
+          <span>{editable ? t("inventory.enter") : ""}</span>
+          <span className="text-right">{t("inventory.counted")}</span>
+        </div>
         {extraLine && (
-          <LineCard line={extraLine} editable pending={pending.find((p) => p.productId === extraLine.product_id)} problem={problems[extraLine.product_id]} onSave={saveLine(extraLine.product_id, 0)} onClear={() => undefined} />
+          <CountRow line={extraLine} index={0} editable pending={pending.find((p) => p.productId === extraLine.product_id)} problem={problems[extraLine.product_id]} onSave={saveLine(extraLine.product_id, 0)} onClear={() => undefined} />
         )}
-        {lines.map((l) => (
-          <LineCard
+        {lines.map((l, i) => (
+          <CountRow
             key={l.product_id}
             line={l}
+            index={i + (extraLine ? 1 : 0)}
             editable={editable}
             pending={pending.find((p) => p.productId === l.product_id)}
             problem={problems[l.product_id]}
@@ -406,7 +423,7 @@ export function InventoryCountPage() {
           />
         ))}
         {lines.length === 0 && !extraLine && <p className="py-8 text-center text-sm text-zinc-500">{t("common.noResults")}</p>}
-      </div>
+      </Card>
 
       {completing && <CompleteDialog inv={inv} onClose={() => setCompleting(false)} />}
       {cancelling && (

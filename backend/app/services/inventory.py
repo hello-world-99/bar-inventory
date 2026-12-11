@@ -10,7 +10,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.units import QTY_QUANT, UnitError, to_base_for
@@ -20,7 +20,12 @@ from app.models import (
     InventoryLine,
     InventoryStatus,
     Location,
+    LocationKind,
+    PosItem,
+    PosItemComponent,
+    PosStation,
     Product,
+    ProductLocationMin,
     StockBalance,
     StockDocument,
     StockDocumentLine,
@@ -81,6 +86,14 @@ def start(db: Session, user: User, location_id: int, comment: str, business_date
         .order_by(StockBalance.product_id)
     ).all()
     db.add_all(InventoryLine(inventory_id=inv.id, product_id=pid, expected_at_start_base=qty, version=1) for pid, qty in rows)
+    if loc.kind == LocationKind.kitchen:
+        # a kitchen is counted from one list of all its positions (owner, replies 190 and 194): besides its shelf, the
+        # products of the kitchen norms and those with a minimum here, expected 0 when nothing is on record
+        have = {pid for pid, _ in rows}
+        norm = select(PosItemComponent.product_id).join(PosItem, PosItem.id == PosItemComponent.pos_item_id).where(PosItem.station == PosStation.kitchen)
+        mins = select(ProductLocationMin.product_id).where(ProductLocationMin.location_id == loc.id)
+        more = db.scalars(select(Product.id).where(Product.is_active, or_(Product.id.in_(norm), Product.id.in_(mins))).order_by(Product.id))
+        db.add_all(InventoryLine(inventory_id=inv.id, product_id=pid, expected_at_start_base=Decimal(0), version=1) for pid in more if pid not in have)
     db.flush()
     return inv
 
