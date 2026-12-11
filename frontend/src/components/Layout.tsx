@@ -8,14 +8,12 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Package,
   PackageMinus,
   PackagePlus,
   Receipt,
   Settings,
   Users,
   Warehouse,
-  Boxes,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -42,7 +40,6 @@ const sections: { key: string; items: NavItem[] }[] = [
     key: "",
     items: [
       { to: "/", key: "dashboard", icon: LayoutDashboard },
-      { to: "/stock", key: "stock", icon: Boxes },
     ],
   },
   {
@@ -59,7 +56,6 @@ const sections: { key: string; items: NavItem[] }[] = [
   {
     key: "catalog",
     items: [
-      { to: "/products", key: "products", icon: Package },
       { to: "/locations", key: "locations", icon: Warehouse },
       { to: "/pos-items", key: "posItems", icon: ChefHat },
       { to: "/bar-measures", key: "barMeasures", icon: GlassWater },
@@ -81,7 +77,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [changing, setChanging] = useState(false);
   const here = useLocation();
   const sites = useSites().data ?? []; // active sites; a new one shows up as soon as it is saved (cache "sites")
-  const siteParam = here.pathname === "/stock" ? new URLSearchParams(here.search).get("site") : null;
+  const siteParam = here.pathname.match(/^\/stock\/(\d+)/)?.[1] ?? null;
   const signOut = () => {
     const n = user ? loadQueue(user.id).length : 0;
     if (n > 0) setUnsent(n);
@@ -107,7 +103,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   className={({ isActive }) =>
                     cn(
                       "flex min-h-10 items-center gap-3 rounded-lg px-2 text-sm",
-                      isActive && !(i.to === "/stock" && siteParam) ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100",
+                      isActive ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100",
                     )
                   }
                 >
@@ -115,14 +111,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   {t(`nav.${i.key}`)}
                 </NavLink>
               ))}
-              {/* "Storage": one entry per active site, right after Dashboard / Stock (owner, reply 171) */}
+              {/* "Stock": one entry per active site with its Stock and Products, after Dashboard (owner, replies 171-175) */}
               {!s.key && sites.length > 0 && (
                 <div className="pt-5">
                   <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">{t("nav.storage")}</div>
                   {sites.map((site) => (
                     <NavLink
                       key={site.id}
-                      to={`/stock?site=${site.id}`}
+                      to={`/stock/${site.id}`}
                       onClick={onNavigate}
                       className={cn(
                         "flex min-h-10 items-center gap-3 rounded-lg px-2 text-sm",

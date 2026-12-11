@@ -304,8 +304,19 @@ def list_products(
     limit: Annotated[int, Query(ge=1, le=1000)] = 500,
     offset: Annotated[int, Query(ge=0)] = 0,
     used_days: Annotated[int | None, Query(description="usage over the last 1, 7 or 30 business days")] = None,
+    site_id: Annotated[int | None, Query(description="stock and minimums of this site's bar and kitchen (here_*)")] = None,
+    place: Annotated[LocationKind | None, Query(description="with site_id: only its bar or its kitchen")] = None,
 ) -> ProductPage:
     stmt = _product_query().where(_active_clause(Product.is_active, active))
+    here: list[int] = []
+    if site_id is not None:
+        here = list(db.scalars(select(Location.id).where(Location.site_id == site_id, Location.is_active,
+                                                         *([Location.kind == place] if place else []))))
+        if place is not None:  # bar or kitchen: the products that place keeps (a balance row or a minimum there)
+            stmt = stmt.where(or_(
+                exists().where(StockBalance.product_id == Product.id, StockBalance.location_id.in_(here)),
+                exists().where(ProductLocationMin.product_id == Product.id, ProductLocationMin.location_id.in_(here)),
+            ))
     if q:
         term = q.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{term}%"
@@ -322,8 +333,10 @@ def list_products(
         stmt = stmt.where(
             exists().where(StockBalance.product_id == Product.id, StockBalance.location_id == location_id)
         )
-    if low_stock:
+    if low_stock and site_id is None:
         stmt = stmt.where(_low)
+    if site_id is not None:
+        return _site_page(db, stmt, here, low_stock, used_days)
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     key = SORTS[sort]
     stmt = stmt.order_by(key.desc() if order == "desc" else key.asc(), Product.id).limit(limit).offset(offset)
@@ -334,6 +347,31 @@ def list_products(
         for it in items:
             it.used_base, it.count_loss_base = used.get((it.id,), (Decimal(0), Decimal(0)))
     return ProductPage(items=items, total=total)
+
+
+def _site_page(db: Session, stmt, here: list[int], low_only: bool, used_days: int | None) -> ProductPage:
+    """Products of one site: the shared catalog with the stock and the minimums of the site's places (reply 173)."""
+    items = [_to_out(r) for r in db.execute(stmt.order_by(func.lower(Product.name), Product.id))]
+    ids = [i.id for i in items]
+    stock = {(p, loc): Decimal(q) for p, loc, q in db.execute(
+        select(StockBalance.product_id, StockBalance.location_id, StockBalance.qty_base)
+        .where(StockBalance.product_id.in_(ids), StockBalance.location_id.in_(here)))}
+    mins = {(m.product_id, m.location_id): m.min_stock_base for m in db.scalars(
+        select(ProductLocationMin).where(ProductLocationMin.product_id.in_(ids), ProductLocationMin.location_id.in_(here)))}
+    for it in items:
+        it.here_qty_base = sum((stock.get((it.id, loc), Decimal(0)) for loc in here), Decimal(0))
+        set_mins = [mins[(it.id, loc)] for loc in here if (it.id, loc) in mins]
+        it.here_min_base = sum(set_mins, Decimal(0)) if set_mins else None
+        it.here_low = any(stock.get((it.id, loc), Decimal(0)) <= m for (pid, loc), m in mins.items() if pid == it.id)
+    if low_only:
+        items = [i for i in items if i.here_low]
+    usage_service.check_period(used_days)
+    if used_days:
+        used = usage_service.usage(db, used_days, by_location=True)
+        for it in items:
+            it.used_base = sum((used.get((it.id, loc), (Decimal(0), Decimal(0)))[0] for loc in here), Decimal(0))
+            it.count_loss_base = sum((used.get((it.id, loc), (Decimal(0), Decimal(0)))[1] for loc in here), Decimal(0))
+    return ProductPage(items=items, total=len(items))
 
 
 def _get_product_row(db: Session, product_id: int):

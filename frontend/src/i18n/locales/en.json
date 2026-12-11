@@ -20,7 +20,7 @@
     "sales": "Sales (POS)",
     "posItems": "POS norms",
     "barMeasures": "Glasses & measures",
-    "storage": "Storage"
+    "storage": "Stock"
   },
   "common": {
     "save": "Save",
@@ -207,7 +207,9 @@
     "summary_one": "{{count}} product",
     "summary_other": "{{count}} products",
     "pieceWeight": "Weight of a wedge (g)",
-    "pieceWeightHint": "Optional. Lets you count in grams too; can be changed at any time."
+    "pieceWeightHint": "Optional. Lets you count in grams too; can be changed at any time.",
+    "shared": "Products are shared by all locations; stock, minimum and red here are this location's.",
+    "minColumn": "Min here"
   },
   "locations": {
     "new": "New bar / kitchen",
@@ -295,9 +297,7 @@
   "stock": {
     "allLocations": "All locations",
     "includeZero": "Show zero balances",
-    "empty": "No stock yet.",
-    "allSites": "All locations",
-    "barAndKitchen": "Bar and kitchen"
+    "empty": "No stock yet."
   },
   "journal": {
     "type": "Operation",
@@ -531,5 +531,10 @@
     },
     "other": "Other places",
     "edit": "Edit location"
+  },
+  "site": {
+    "view": "View",
+    "place": "Place",
+    "none": "No locations yet: an administrator creates them under Locations."
   }
 }

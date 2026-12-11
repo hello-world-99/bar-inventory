@@ -129,6 +129,10 @@ class ProductOut(ORM):
     # Usage over all places in the requested period (`used_days`); None when not requested (app/services/usage.py)
     used_base: Decimal | None = None
     count_loss_base: Decimal | None = None
+    # With site_id (the Products tab of a site, reply 172): stock and minimums of its bar / kitchen only
+    here_qty_base: Decimal | None = None
+    here_min_base: Decimal | None = None  # sum of the minimums set at those places; None: none set
+    here_low: bool | None = None  # at or below the minimum at any of those places
 
 
 class ProductDetail(ProductOut):

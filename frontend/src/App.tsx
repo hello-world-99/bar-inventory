@@ -11,13 +11,12 @@ import { InventoryListPage } from "./pages/inventory/InventoryListPage";
 import { JournalPage } from "./pages/JournalPage";
 import { LocationsPage } from "./pages/LocationsPage";
 import { LoginPage } from "./pages/LoginPage";
-import { ProductsPage } from "./pages/ProductsPage";
 import { BarMeasuresPage } from "./pages/sales/BarMeasuresPage";
 import { PosItemsPage } from "./pages/sales/PosItemsPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { SalesReportPage } from "./pages/sales/SalesReportPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { StockPage } from "./pages/StockPage";
+import { SitePage, ToFirstSite } from "./pages/SitePage";
 import { UsersPage } from "./pages/UsersPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -46,7 +45,9 @@ export function App() {
         }
       >
         <Route index element={<DashboardPage />} />
-        <Route path="stock" element={<StockPage />} />
+        {/* Stock and Products live inside each site (owner, replies 171-175); the old URLs open the first site */}
+        <Route path="stock" element={<ToFirstSite tab="stock" />} />
+        <Route path="stock/:siteId" element={<SitePage />} />
         {/* "Receipts" was renamed "Deliveries" (owner, reply 115); the API keeps /receipts */}
         <Route path="deliveries" element={<DocumentsPage key="receipt" type="receipt" />} />
         <Route path="receipts" element={<Navigate to="/deliveries" replace />} />
@@ -66,7 +67,7 @@ export function App() {
         <Route path="pos-items" element={<PosItemsPage />} />
         <Route path="bar-measures" element={<BarMeasuresPage />} />
         <Route path="journal" element={<JournalPage />} />
-        <Route path="products" element={<ProductsPage />} />
+        <Route path="products" element={<ToFirstSite tab="products" />} />
         <Route path="locations" element={<LocationsPage />} />
         <Route
           path="users"

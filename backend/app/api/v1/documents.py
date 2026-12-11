@@ -23,6 +23,7 @@ from app.models import (
     Inventory,
     Location,
     Product,
+    ProductLocationMin,
     StockBalance,
     StockDocument,
     StockDocumentLine,
@@ -343,6 +344,15 @@ def stock(
     ).all())
     usage_service.check_period(used_days)
     used = usage_service.usage(db, used_days, by_location=True) if used_days else {}
+    # a site's stock (reply 173): red only against the minimum of that place, not the overall one
+    place_min = {(m.product_id, m.location_id): m.min_stock_base for m in db.scalars(select(ProductLocationMin))} if site_id is not None else {}
+
+    def low(b, p) -> bool:
+        if site_id is not None:
+            m = place_min.get((p.id, b.location_id))
+            return m is not None and b.qty_base <= m
+        return p.min_stock_base > 0 and totals.get(p.id, Decimal(0)) <= p.min_stock_base
+
     return [
         StockRow(
             used_base=used.get((p.id, b.location_id), (Decimal(0), Decimal(0)))[0] if used_days else None,
@@ -350,7 +360,7 @@ def stock(
             product_id=p.id, product_name=p.name, product_sku=p.sku, category_code=c.code, category_name=c.name,
             unit=p.unit, base_unit=p.base_unit, unit_size=p.unit_size, location_id=b.location_id, location_name=loc,
             qty_base=b.qty_base, value=b.qty_base * p.purchase_price / p.unit_size, min_stock_base=p.min_stock_base,
-            is_low_stock=p.min_stock_base > 0 and totals.get(p.id, Decimal(0)) <= p.min_stock_base,
+            is_low_stock=low(b, p),
         )
         for b, p, c, loc in rows
     ]

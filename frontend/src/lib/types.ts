@@ -107,6 +107,10 @@ export interface Product {
   total_qty_base: string;
   stock_value: string;
   is_low_stock: boolean;
+  /** with site_id (a site's Products tab): stock and minimums of its bar / kitchen only */
+  here_qty_base?: string | null;
+  here_min_base?: string | null;
+  here_low?: boolean | null;
   units_locked: boolean;
   /** usage over the requested period (used_days) */
   used_base?: string | null;

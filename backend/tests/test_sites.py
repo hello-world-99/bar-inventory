@@ -209,3 +209,28 @@ def test_migration_turns_the_bigger_location_into_hq(engine):
             assert c.scalar(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'categories' AND column_name = 'area'")) == 0
     finally:
         command.upgrade(cfg, "head")
+
+
+def test_products_and_stock_of_a_site(client, admin_h, staff_h, kitchen):
+    """The Stock / Products tabs of a site (replies 172-175): the shared catalog with the site's stock and the minimums
+    of its places; Bar / Kitchen narrows to one place."""
+    stock_up(client, admin_h, kitchen, {"KIT-FISH": 2, "KIT-WINGS": 500})
+    fish, wings = kitchen["KIT-FISH"], kitchen["KIT-WINGS"]
+    client.patch(f"{P}/products/{fish}", json={"location_mins": [{"location_id": kitchen["loc"], "min_stock_base": "3"}]}, headers=admin_h)
+    c2 = site(client, admin_h, "C2")
+    page = client.get(f"{P}/products", params={"site_id": kitchen["site"]}, headers=staff_h).json()
+    by = {i["sku"]: i for i in page["items"]}
+    assert len(by) == page["total"] and "KIT-FRIES" in by  # the whole catalog
+    assert (Decimal(by["KIT-FISH"]["here_qty_base"]), Decimal(by["KIT-FISH"]["here_min_base"]), by["KIT-FISH"]["here_low"]) == (2, 3, True)
+    assert (Decimal(by["KIT-WINGS"]["here_qty_base"]), by["KIT-WINGS"]["here_min_base"], by["KIT-WINGS"]["here_low"]) == (500, None, False)
+    low = client.get(f"{P}/products", params={"site_id": kitchen["site"], "low_stock": "true"}, headers=staff_h).json()
+    assert [i["sku"] for i in low["items"]] == ["KIT-FISH"]
+    bar = client.get(f"{P}/products", params={"site_id": kitchen["site"], "place": "bar"}, headers=staff_h).json()
+    assert bar["items"] == []  # nothing kept at the bar
+    kit = client.get(f"{P}/products", params={"site_id": kitchen["site"], "place": "kitchen"}, headers=staff_h).json()
+    assert {i["sku"] for i in kit["items"]} == {"KIT-FISH", "KIT-WINGS"}
+    other = client.get(f"{P}/products", params={"site_id": c2["id"]}, headers=staff_h).json()
+    assert all(Decimal(i["here_qty_base"]) == 0 and not i["here_low"] for i in other["items"])
+
+    rows = {r["product_id"]: r for r in client.get(f"{P}/stock", params={"site_id": kitchen["site"]}, headers=staff_h).json()}
+    assert rows[fish]["is_low_stock"] and not rows[wings]["is_low_stock"]  # the place minimum decides here

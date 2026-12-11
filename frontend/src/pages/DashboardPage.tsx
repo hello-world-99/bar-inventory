@@ -31,7 +31,6 @@ function useShortDate() {
  */
 export function DashboardPage() {
   const { t } = useTranslation();
-  const qty = useQty();
   const dt = useDateTime();
   const short = useShortDate();
   const [openDoc, setOpenDoc] = useState<string | null>(null);
@@ -46,13 +45,7 @@ export function DashboardPage() {
         !q.error && <p className="text-sm text-zinc-500">{t("common.loading")}</p>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            <Tile
-              label={t("dashboard.products")}
-              value={String(d.product_count)}
-              hint={t("dashboard.inStock", { count: d.in_stock_count })}
-              to="/products"
-            />
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Tile
               label={t("dashboard.lowStock")}
               value={String(d.low_stock_count + d.low_at_location_count)}
@@ -64,7 +57,7 @@ export function DashboardPage() {
                     : t("dashboard.allAboveMin")
               }
               warn={d.low_stock_count + d.low_at_location_count > 0}
-              to="/products"
+              to={d.sites[0] ? `/stock/${d.sites[0].site_id}?tab=products&low=1` : "/products?low_stock=true"}
             />
             <Tile
               label={t("dashboard.countsInProgress")}
@@ -72,61 +65,9 @@ export function DashboardPage() {
               hint={d.counts_in_progress ? t("dashboard.countsOpen") : t("dashboard.noneOpen")}
               to="/inventory"
             />
-            {d.by_location.map((l) => (
-              <Tile
-                key={l.location_id}
-                label={l.name}
-                value={String(l.product_count)}
-                hint={l.is_active ? t("dashboard.atLocation") : t("common.inactive")}
-                title={t("dashboard.byLocation")}
-                to="/stock"
-                muted={!l.is_active}
-              />
-            ))}
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
-            <Section title={t("dashboard.lowStock")} count={d.low_stock_count + d.low_at_location_count} link={{ to: "/products", label: t("dashboard.openProducts") }}>
-              {d.low_stock.length === 0 && d.low_at_location.length === 0 ? (
-                <Empty>{t("dashboard.allAboveMin")}</Empty>
-              ) : (
-                <Rows>
-                  {d.low_at_location.length > 0 && d.low_stock.length > 0 && (
-                    <li className="pt-1 text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t("dashboard.lowTotal")}</li>
-                  )}
-                  {d.low_stock.map((p) => (
-                    <li key={p.product_id} className="flex items-baseline justify-between gap-2 py-1.5">
-                      <span className="min-w-0 truncate" title={`${p.name} · ${p.sku}`}>
-                        {p.name} <span className="text-xs text-zinc-400">{p.sku}</span>
-                      </span>
-                      <span className="shrink-0 tabular-nums">
-                        <span className="font-semibold text-red-700">{qty(p.total_qty_base, p).main}</span>
-                        <span className="text-xs text-zinc-500"> / {t("dashboard.min", { qty: qty(p.min_stock_base, p).main })}</span>
-                      </span>
-                    </li>
-                  ))}
-                  {d.low_stock_count > d.low_stock.length && (
-                    <li className="py-1.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_stock_count - d.low_stock.length })}</li>
-                  )}
-                  {d.low_at_location.map((p) => (
-                    <li key={`${p.location_id}-${p.product_id}`} className="flex items-baseline justify-between gap-2 py-1.5">
-                      <span className="min-w-0 truncate" title={`${p.location_name} · ${p.name} · ${p.sku}`}>
-                        <span className="text-xs text-zinc-500">{p.location_name} · </span>
-                        {p.name}
-                      </span>
-                      <span className="shrink-0 tabular-nums">
-                        <span className="font-semibold text-red-700">{qty(p.total_qty_base, p).main}</span>
-                        <span className="text-xs text-zinc-500"> / {t("dashboard.min", { qty: qty(p.min_stock_base, p).main })}</span>
-                      </span>
-                    </li>
-                  ))}
-                  {d.low_at_location_count > d.low_at_location.length && (
-                    <li className="py-1.5 text-xs text-zinc-500">{t("dashboard.more", { count: d.low_at_location_count - d.low_at_location.length })}</li>
-                  )}
-                </Rows>
-              )}
-            </Section>
-
+          <div className="grid gap-3 md:grid-cols-3">
             <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
               {d.recent_inventories.length === 0 ? (
                 <Empty>{t("inventory.empty")}</Empty>
@@ -166,7 +107,7 @@ export function DashboardPage() {
                   <h2 className="mb-1.5 text-sm font-semibold text-zinc-800">{site.name}</h2>
                   <div className="grid gap-3 md:grid-cols-2">
                     {site.places.map((place) => (
-                      <PlaceCard key={place.location_id} data={place} usageDays={d.usage_days} forecastDays={d.forecast_days} />
+                      <PlaceCard key={place.location_id} siteId={site.site_id} data={place} usageDays={d.usage_days} forecastDays={d.forecast_days} />
                     ))}
                   </div>
                 </section>
@@ -181,11 +122,11 @@ export function DashboardPage() {
 }
 
 /** The bar or the kitchen of a site: fact against ideal usage, then what runs out first there (items 6 and 7, replies 141-153). */
-function PlaceCard({ data, usageDays, forecastDays }: { data: PlaceUsage; usageDays: number; forecastDays: number }) {
+function PlaceCard({ siteId, data, usageDays, forecastDays }: { siteId: number; data: PlaceUsage; usageDays: number; forecastDays: number }) {
   const { t } = useTranslation();
   const qty = useQty();
   return (
-    <Section title={t(`sites.kinds.${data.kind}`)} link={{ to: "/stock", label: t("dashboard.openStock") }}>
+    <Section title={t(`sites.kinds.${data.kind}`)} link={{ to: `/stock/${siteId}?place=${data.kind}`, label: t("dashboard.openStock") }}>
       <SubHead title={t("dashboard.usage", { days: usageDays })} right={t("dashboard.factIdeal")} hint={t("dashboard.factIdealHint")} />
       {data.top.length === 0 ? (
         <Empty>{t("dashboard.noUsage")}</Empty>

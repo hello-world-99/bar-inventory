@@ -8,11 +8,11 @@ import { DataTable } from "@/components/DataTable";
 import { useActiveLocations } from "@/components/pickers";
 import { Modal } from "@/components/Modal";
 import { StockChart } from "@/components/StockChart";
-import { Alert, Badge, Button, cn, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, cn, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
-import type { Category, Page, Product, ProductDetail } from "@/lib/types";
+import type { Category, LocationKind, Page, Product, ProductDetail } from "@/lib/types";
 import { BASE_OF, fromBase, isContainer, plain, toBase, UNITS, type Unit } from "@/lib/units";
 
 export function useCategoryName() {
@@ -340,19 +340,31 @@ function placeRows(p: ProductDetail, names: Map<number, string>): ProductDetail[
 // ------------------------------------------------------------------------- page
 type ActiveFilter = "active" | "inactive" | "all";
 
-export function ProductsPage() {
+/**
+ * The Products tab of a site (owner, replies 172-175): the catalog is shared by every site, so this is the same list
+ * and the same product card everywhere; the stock, the minimum and the red flag are those of the site's bar and
+ * kitchen (or of one of them, `place`). New products can be added from any site.
+ */
+export function ProductsTab({ siteId, place, lowFirst }: { siteId: number; place: LocationKind | null; lowFirst: boolean }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const catName = useCategoryName();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [active, setActive] = useState<ActiveFilter>("active");
-  const [lowOnly, setLowOnly] = useState(false);
+  const [lowOnly, setLowOnly] = useState(lowFirst);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
 
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<Category[]>("/categories") });
-  const params = new URLSearchParams({ active, limit: "1000", ...(category ? { category_id: category } : {}), ...(lowOnly ? { low_stock: "true" } : {}) });
+  const params = new URLSearchParams({
+    active,
+    limit: "1000",
+    site_id: String(siteId),
+    ...(place ? { place } : {}),
+    ...(category ? { category_id: category } : {}),
+    ...(lowOnly ? { low_stock: "true" } : {}),
+  });
   const products = useQuery({ queryKey: ["products", params.toString()], queryFn: () => api<Page<Product>>(`/products?${params}`) });
 
   const columns = useMemo<ColumnDef<Product, unknown>[]>(
@@ -373,13 +385,20 @@ export function ProductsPage() {
         id: "stock",
         header: t("products.inStock"),
         meta: { align: "right" },
-        accessorFn: (p) => Number(p.total_qty_base),
+        accessorFn: (p) => Number(p.here_qty_base ?? p.total_qty_base),
         cell: ({ row: { original: p } }) => (
           <div className="inline-flex flex-col items-end gap-1">
-            <QtyCell p={p} qtyBase={p.total_qty_base} />
-            {p.is_low_stock && <Badge tone="red">{t("products.low")}</Badge>}
+            <QtyCell p={p} qtyBase={p.here_qty_base ?? p.total_qty_base} />
+            {p.here_low && <Badge tone="red">{t("products.low")}</Badge>}
           </div>
         ),
+      },
+      {
+        id: "min",
+        header: t("products.minColumn"),
+        meta: { align: "right" },
+        accessorFn: (p) => (p.here_min_base === null || p.here_min_base === undefined ? -1 : Number(p.here_min_base)),
+        cell: ({ row: { original: p } }) => (p.here_min_base ? <QtyCell p={p} qtyBase={p.here_min_base} /> : <span className="text-zinc-400">—</span>),
       },
     ],
     [t, catName],
@@ -388,12 +407,10 @@ export function ProductsPage() {
 
   return (
     <>
-      <PageHeader
-        title={t("nav.products")}
-        actions={
-          can("manage_catalog") && <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>
-        }
-      />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-zinc-500">{t("products.shared")}</p>
+        {can("manage_catalog") && <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>}
+      </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input type="search" placeholder={t("products.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("common.search")} />
         <Select value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("products.category")}>
@@ -427,7 +444,7 @@ export function ProductsPage() {
         searchText={(p) => `${p.name} ${p.sku} ${p.barcode ?? ""}`}
         initialSort={[{ id: "name", desc: false }]}
         onRowClick={(p) => setOpenId(p.id)}
-        rowClassName={(p) => (!p.is_active ? "text-zinc-400" : p.is_low_stock ? "bg-red-50 text-red-800" : undefined)}
+        rowClassName={(p) => (!p.is_active ? "text-zinc-400" : p.here_low ? "bg-red-50 text-red-800" : undefined)}
         empty={t("products.empty")}
       />
       {products.data && (
