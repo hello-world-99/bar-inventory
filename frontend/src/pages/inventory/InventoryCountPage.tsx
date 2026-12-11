@@ -88,11 +88,14 @@ function usePendingCounts(inventoryId: number, userId: number, onSent: () => voi
   return { pending, problems, save };
 }
 
-/** Focus the first input of row `i` (Enter moves down the list, owner reply 194). */
-function focusRow(i: number): boolean {
-  const el = document.querySelector<HTMLInputElement>(`[data-count-row="${i}"]`);
-  el?.focus();
-  return !!el;
+/** Focus the first input of the next row that has one (Enter moves down the list, owner reply 194; rows of products
+ * switched off meanwhile have no input and are skipped, reply 197). */
+function focusNextRow(from: HTMLElement): boolean {
+  const next = [...document.querySelectorAll<HTMLInputElement>("[data-count-row]")].find(
+    (el) => from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !from.closest("[data-row]")?.contains(el),
+  );
+  next?.focus();
+  return !!next;
 }
 
 /**
@@ -133,7 +136,7 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
       e.currentTarget.parentElement?.querySelector<HTMLInputElement>("[data-open]")?.focus(); // full -> open -> next row
       return;
     }
-    if (!focusRow(index + 1)) submit(); // moving on blurs this row, and leaving the row saves it (once)
+    if (!focusNextRow(e.currentTarget)) submit(); // moving on blurs this row, and leaving the row saves it (once)
   };
   // what is already counted shows in the field itself, greyed, until something new is typed over it
   const shown = counted ? qty(line.counted_base!, line).main : "";
@@ -141,6 +144,7 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
 
   return (
     <div
+      data-row
       className={cn(
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_minmax(11rem,auto)_9rem]",
         counted && "bg-emerald-50/40",
@@ -164,7 +168,7 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
                 inputMode="decimal"
                 className="w-20"
                 enterKeyHint="next"
-                placeholder={shown || t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
+                placeholder={t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
                 aria-label={t(line.unit === "pack" ? "inventory.fullPacks" : "inventory.fullBottles")}
                 value={full}
                 onChange={num(setFull)}
