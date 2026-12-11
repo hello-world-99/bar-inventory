@@ -166,9 +166,12 @@ export function LocationsPage() {
                   </div>
                   {manage && (
                     <div className="flex shrink-0 gap-1">
-                      <Button variant="ghost" onClick={() => setEditing(l)}>
-                        {t("common.edit")}
-                      </Button>
+                      {/* a site's bar and kitchen are fixed: no Edit (owner, reply 168) */}
+                      {!l.site_id && (
+                        <Button variant="ghost" onClick={() => setEditing(l)}>
+                          {t("common.edit")}
+                        </Button>
+                      )}
                       {/* a site's bar and kitchen cannot be removed (reply 162); places outside the sites as before */}
                       {(!l.site_id || !l.is_active) && (
                         <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>

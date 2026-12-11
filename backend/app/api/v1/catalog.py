@@ -155,8 +155,10 @@ def update_location(location_id: int, body: LocationUpdate, _: SiteAdmin, db: Db
     loc = db.get(Location, location_id, with_for_update=True)
     if loc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found")
-    if body.is_active is False and loc.site_id is not None:  # owner, reply 162: a site's bar and kitchen cannot be removed
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "fixed_places", "message": "A site's bar and kitchen cannot be deactivated"})
+    # a site's bar and kitchen are fixed (owner, replies 162 and 168): no renaming, no deactivating. Turning one back
+    # on is the only change left, the way to repair a place that was deactivated before that rule.
+    if loc.site_id is not None and body.model_dump(exclude_unset=True) != {"is_active": True}:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "fixed_places", "message": "A site's bar and kitchen cannot be changed"})
     if body.is_active is False and loc.is_active:
         busy = db.scalar(
             select(exists().where(Inventory.location_id == loc.id, Inventory.status == InventoryStatus.in_progress))

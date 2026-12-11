@@ -40,7 +40,10 @@ def test_admin_creates_a_site_with_its_bar_and_kitchen(client, admin_h, manager_
         assert r.status_code == 409 and r.json()["detail"]["code"] == "fixed_places"
     r = client.patch(f"{P}/locations/{bar}", json={"is_active": False}, headers=admin_h)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "fixed_places"
-    assert client.patch(f"{P}/locations/{bar}", json={"name": "Main bar"}, headers=admin_h).json()["name"] == "Main bar"  # renaming stays
+    for b in ({"name": "Main bar"}, {"description": "x"}, {"name": "Main bar", "is_active": True}):  # no renaming either (reply 168)
+        r = client.patch(f"{P}/locations/{bar}", json=b, headers=admin_h)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "fixed_places"
+    assert client.patch(f"{P}/locations/{bar}", json={"is_active": True}, headers=admin_h).status_code == 200  # turning on: allowed
     other = client.post(f"{P}/locations", json={"name": "Storage"}, headers=admin_h)  # outside the sites: as before
     assert other.status_code == 201 and other.json()["site_id"] is None
     assert client.patch(f"{P}/locations/{other.json()['id']}", json={"is_active": False}, headers=admin_h).status_code == 200
