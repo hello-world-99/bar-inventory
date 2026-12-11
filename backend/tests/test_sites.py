@@ -320,6 +320,10 @@ def test_archive_hides_a_site_with_history_and_restore_brings_it_back(client, ad
     r = client.post(f"{P}/sites/{kitchen['site']}/archive", headers=admin_h)  # HQ is now the last one
     assert r.status_code == 409 and r.json()["detail"]["code"] == "last_site"
 
+    r = client.patch(f"{P}/locations/{c2['bar']}", json={"is_active": True}, headers=admin_h)  # not around the archive
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "site_archived"
+    pending = client.get(f"{P}/sales-imports/pending-days", params={"location_id": c2["kitchen"]}, headers=staff_h).json()
+    assert pending["days"] == [] and pending["last_imported"] is None
     assert client.post(f"{P}/sites/{c2['id']}/restore", headers=manager_h).status_code == 403
     r = client.post(f"{P}/sites/{c2['id']}/restore", headers=admin_h)
     assert r.status_code == 200 and r.json()["is_active"]

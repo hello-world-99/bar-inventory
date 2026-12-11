@@ -163,6 +163,9 @@ def update_location(location_id: int, body: LocationUpdate, _: SiteAdmin, db: Db
     # on is the only change left, the way to repair a place that was deactivated before that rule.
     if loc.site_id is not None and body.model_dump(exclude_unset=True) != {"is_active": True}:
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "fixed_places", "message": "A site's bar and kitchen cannot be changed"})
+    if loc.site_id is not None and not db.get(Site, loc.site_id).is_active:
+        # an archived site's bar and kitchen come back only with the site (Restore, reply 181)
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_archived", "message": "This location is archived; restore it instead"})
     if body.is_active is False and loc.is_active:
         busy = db.scalar(
             select(exists().where(Inventory.location_id == loc.id, Inventory.status == InventoryStatus.in_progress))
