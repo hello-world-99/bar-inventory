@@ -9,12 +9,13 @@ import { errorMessage } from "@/lib/errors";
 import type { Location, Site } from "@/lib/types";
 
 /** A site (HQ, C2) comes with its bar and its kitchen (owner, replies 146-147; admin only). */
-function SiteForm({ onDone }: { onDone: () => void }) {
+function SiteForm({ site, onDone }: { site?: { id: number; name: string }; onDone: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(site?.name ?? "");
   const save = useMutation({
-    mutationFn: () => api<Site>("/sites", { method: "POST", body: { name } }),
+    // renaming a site leaves the names of its bar and kitchen alone (owner, reply 165: Edit for admins)
+    mutationFn: () => (site ? api<Site>(`/sites/${site.id}`, { method: "PATCH", body: { name } }) : api<Site>("/sites", { method: "POST", body: { name } })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["sites"] });
       void qc.invalidateQueries({ queryKey: ["locations"] });
@@ -30,12 +31,12 @@ function SiteForm({ onDone }: { onDone: () => void }) {
       className="space-y-4"
     >
       {save.error && <Alert>{errorMessage(save.error, t)}</Alert>}
-      <Field label={t("sites.name")} hint={t("sites.nameHint")}>
+      <Field label={t("sites.name")} hint={site ? undefined : t("sites.nameHint")}>
         <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={50} autoFocus />
       </Field>
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending}>
-          {t("common.create")}
+          {site ? t("common.save") : t("common.create")}
         </Button>
         <Button variant="secondary" onClick={onDone}>
           {t("common.cancel")}
@@ -95,6 +96,7 @@ export function LocationsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<Location | "new" | null>(null);
   const [newSite, setNewSite] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [confirm, setConfirm] = useState<Location | null>(null);
   const locs = useQuery({
     queryKey: ["locations", showInactive ? "all" : "active"],
@@ -140,8 +142,13 @@ export function LocationsPage() {
           <Card key={siteName ?? "-"} className="p-0">
             <div className="flex items-baseline justify-between gap-2 border-b border-zinc-100 px-4 py-3">
               <h2 className="truncate text-lg font-semibold">{siteName ?? t("sites.other")}</h2>
-              <span className="shrink-0 text-sm text-zinc-500">
+              <span className="flex shrink-0 items-baseline gap-2 text-sm text-zinc-500">
                 {t("locations.productCount", { count: list.reduce((n, l) => n + l.product_count, 0) })}
+                {manage && siteName !== null && list[0].site_id !== null && (
+                  <Button variant="ghost" onClick={() => setRenaming({ id: list[0].site_id!, name: siteName })}>
+                    {t("common.edit")}
+                  </Button>
+                )}
               </span>
             </div>
             <ul className="divide-y divide-zinc-100">
@@ -176,6 +183,11 @@ export function LocationsPage() {
           </Card>
         ))}
       </div>
+      {renaming && (
+        <Modal title={t("sites.edit")} onClose={() => setRenaming(null)}>
+          <SiteForm site={renaming} onDone={() => setRenaming(null)} />
+        </Modal>
+      )}
       {newSite && (
         <Modal title={t("sites.new")} onClose={() => setNewSite(false)}>
           <SiteForm onDone={() => setNewSite(false)} />

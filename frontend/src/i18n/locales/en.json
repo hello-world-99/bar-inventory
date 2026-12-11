@@ -526,6 +526,7 @@
       "bar": "Bar",
       "kitchen": "Kitchen"
     },
-    "other": "Other places"
+    "other": "Other places",
+    "edit": "Edit location"
   }
 }
