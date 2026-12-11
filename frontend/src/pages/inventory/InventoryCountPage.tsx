@@ -10,6 +10,7 @@ import { ProductPicker, useActiveProducts } from "@/components/pickers";
 import { Alert, Badge, Button, Card, cn, Input, PageHeader, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { enqueue, isDefinite, loadQueue, settle, toRequest, type PendingCount } from "@/lib/countQueue";
+import { rowParts, type Parts } from "@/lib/countRow";
 import { uuidv4 } from "@/lib/uuid";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
@@ -18,7 +19,6 @@ import { CONTAINERS, inputUnits, plain, type Unit } from "@/lib/units";
 import { DocumentView } from "../documents/DocumentView";
 import { statusTone } from "./InventoryListPage";
 
-const isNum = (s: string) => /^\d+(\.\d+)?$/.test(s.trim());
 type Filter = "all" | "todo" | "diff";
 
 /** Sends pending counts of this inventory; keeps them on network failure, drops them on a definite answer. */
@@ -88,8 +88,6 @@ function usePendingCounts(inventoryId: number, userId: number, onSent: () => voi
   return { pending, problems, save };
 }
 
-type Parts = { qty: string; qty_unit: Unit }[];
-
 /** Focus the first input of row `i` (Enter moves down the list, owner reply 194). */
 function focusRow(i: number): boolean {
   const el = document.querySelector<HTMLInputElement>(`[data-count-row="${i}"]`);
@@ -118,27 +116,27 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
   const diff = line.diff_base !== null ? new Big(line.diff_base) : null;
   const canType = editable && line.product_active;
 
+  // only what was typed is sent, once: an untouched or erased row sends nothing (reviewer, reply 195)
   function submit(): boolean {
-    if (inner) {
-      if (full.trim() === "" && open.trim() === "") return false;
-      const f = full.trim() || "0";
-      const o = open.trim() || "0";
-      if (!isNum(f) || !isNum(o)) return false;
-      onSave([{ qty: f, qty_unit: line.unit }, { qty: o, qty_unit: inner }]);
-      setFull("");
-      setOpen("");
-      return true;
-    }
-    if (!isNum(value)) return false;
-    onSave([{ qty: value, qty_unit: unit }]);
+    const parts = rowParts(line.unit, inner, { full, open, value, unit });
+    if (!parts) return false;
+    onSave(parts);
+    setFull("");
+    setOpen("");
     setValue("");
     return true;
   }
   const keys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
+    if (inner && e.currentTarget.dataset.countRow !== undefined) {
+      e.currentTarget.parentElement?.querySelector<HTMLInputElement>("[data-open]")?.focus(); // full -> open -> next row
+      return;
+    }
     if (!focusRow(index + 1)) submit(); // moving on blurs this row, and leaving the row saves it (once)
   };
+  // what is already counted shows in the field itself, greyed, until something new is typed over it
+  const shown = counted ? qty(line.counted_base!, line).main : "";
   const num = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(",", "."));
 
   return (
@@ -165,7 +163,8 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
                 data-count-row={index}
                 inputMode="decimal"
                 className="w-20"
-                placeholder={t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
+                enterKeyHint="next"
+                placeholder={shown || t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
                 aria-label={t(line.unit === "pack" ? "inventory.fullPacks" : "inventory.fullBottles")}
                 value={full}
                 onChange={num(setFull)}
@@ -173,7 +172,9 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
               />
               <span className="text-zinc-400">+</span>
               <Input
+                data-open
                 inputMode="decimal"
+                enterKeyHint="next"
                 className="w-24"
                 placeholder={line.unit === "pack" ? "g" : "ml"}
                 aria-label={t(line.unit === "pack" ? "inventory.openG" : "inventory.openMl", { size: plain(new Big(line.unit_size)) })}
@@ -184,7 +185,7 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
             </>
           ) : (
             <>
-              <Input data-count-row={index} inputMode="decimal" className="w-24" aria-label={t("inventory.counted")} value={value} onChange={num(setValue)} onKeyDown={keys} />
+              <Input data-count-row={index} inputMode="decimal" enterKeyHint="next" className="w-24" placeholder={shown} aria-label={t("inventory.counted")} value={value} onChange={num(setValue)} onKeyDown={keys} />
               {units.length > 1 ? (
                 <Select className="w-20" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label={t("inventory.unit")}>
                   {units.map((u) => (
@@ -334,7 +335,7 @@ export function InventoryCountPage() {
       if (filter === "todo") return l.counted_base === null;
       if (filter === "diff") return l.diff_base !== null && !new Big(l.diff_base).eq(0);
       return true;
-    });
+    }).sort((a, b) => a.category_name.localeCompare(b.category_name) || a.product_name.localeCompare(b.product_name)); // shelf by shelf
   }, [inv, search, filter]);
 
   if (!inv) return <PageHeader title={q.error ? errorMessage(q.error, t) : t("common.loading")} />;

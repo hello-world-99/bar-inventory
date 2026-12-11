@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
 import { LocationSelect, useActiveLocations } from "@/components/pickers";
-import { Alert, Badge, Button, Card, Field, Input, PageHeader } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime } from "@/lib/format";
@@ -25,7 +25,17 @@ export function InventoryListPage() {
   const [starting, setStarting] = useState(false);
   const [location, setLocation] = useState<number | null>(null);
   const [comment, setComment] = useState("");
-  const list = useQuery({ queryKey: ["inventories"], queryFn: () => api<Inventory[]>("/inventories?limit=100") });
+  const [params, setParams] = useSearchParams();
+  const locFilter = params.get("location") ?? "";
+  const statusFilter = params.get("status") ?? "";
+  const setFilter = (key: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(key, v);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const query = `/inventories?limit=100${locFilter ? `&location_id=${locFilter}` : ""}${statusFilter ? `&status=${statusFilter}` : ""}`;
+  const list = useQuery({ queryKey: ["inventories", locFilter, statusFilter], queryFn: () => api<Inventory[]>(query) });
 
   const start = useMutation({
     mutationFn: () => api<Inventory>("/inventories", { method: "POST", body: { location_id: location, comment } }),
@@ -41,6 +51,24 @@ export function InventoryListPage() {
     <>
       <PageHeader title={t("nav.inventory")} actions={can("inventory_count") && <Button onClick={() => setStarting(true)}>{t("inventory.start")}</Button>} />
       {list.error && <Alert>{errorMessage(list.error, t)}</Alert>}
+      <div className="mb-3 grid gap-2 sm:grid-cols-[16rem_12rem]">
+        <Select value={locFilter} onChange={(e) => setFilter("location", e.target.value)} aria-label={t("docs.location")}>
+          <option value="">{t("inventory.allPlaces")}</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </Select>
+        <Select value={statusFilter} onChange={(e) => setFilter("status", e.target.value)} aria-label={t("inventory.colStatus")}>
+          <option value="">{t("inventory.allStatuses")}</option>
+          {(["in_progress", "completed", "cancelled"] as const).map((st) => (
+            <option key={st} value={st}>
+              {t(`inventory.status.${st}`)}
+            </option>
+          ))}
+        </Select>
+      </div>
       {list.data?.length === 0 && (
         <Card>
           <p className="text-sm text-zinc-500">{t("inventory.empty")}</p>

@@ -82,7 +82,12 @@ export function DailyCountTab({ kitchenId, day, onDay }: { kitchenId: number; da
       </div>
 
       <Card className="h-fit p-0">
-        <h2 className="border-b border-zinc-100 px-3 py-2 text-sm font-semibold">{t("daily.week")}</h2>
+        <h2 className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 text-sm font-semibold">
+          {t("daily.week")}
+          <Link to={`/inventory?location=${kitchenId}`} className="text-xs font-normal text-zinc-500 hover:underline">
+            {t("daily.allCounts")}
+          </Link>
+        </h2>
         <ul className="divide-y divide-zinc-100">
           {(week.data ?? []).map((d) => (
             <li key={d.business_date}>
