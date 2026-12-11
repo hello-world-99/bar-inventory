@@ -8,7 +8,7 @@ import { Alert, Badge, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
-import type { Dashboard, DocSummary, DocType, PlaceUsage } from "@/lib/types";
+import type { Dashboard, DocSummary, DocType, PlaceUsage, SiteUsage } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
@@ -46,19 +46,7 @@ export function DashboardPage() {
       ) : (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <Tile
-              label={t("dashboard.lowStock")}
-              value={String(d.low_stock_count + d.low_at_location_count)}
-              hint={
-                d.low_at_location_count
-                  ? t("dashboard.lowSplit", { total: d.low_stock_count, count: d.low_at_location_count })
-                  : d.low_stock_count
-                    ? t("dashboard.lowStockHint")
-                    : t("dashboard.allAboveMin")
-              }
-              warn={d.low_stock_count + d.low_at_location_count > 0}
-              to={d.sites[0] ? `/stock/${d.sites[0].site_id}?tab=products&low=1` : "/products?low_stock=true"}
-            />
+            <LowTile sites={d.sites} belowTotal={d.low_stock_count} />
             <Tile
               label={t("dashboard.countsInProgress")}
               value={String(d.counts_in_progress)}
@@ -175,6 +163,36 @@ function SubHead({ title, right, hint }: { title: string; right?: string; hint?:
     <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] font-medium uppercase tracking-wide text-zinc-400" title={hint}>
       <span className="truncate">{title}</span>
       {right && <span className="shrink-0 normal-case">{right}</span>}
+    </div>
+  );
+}
+
+/** Low stock per site, each a link to its Products with "Low only"; below the overall minimum on its own (reply 178). */
+function LowTile({ sites, belowTotal }: { sites: SiteUsage[]; belowTotal: number }) {
+  const { t } = useTranslation();
+  const low = sites.filter((s) => s.low_count > 0);
+  const total = low.reduce((n, s) => n + s.low_count, 0) + belowTotal;
+  const warn = total > 0;
+  return (
+    <div className={cn("min-w-0 rounded-lg border bg-white px-3 py-2", warn ? "border-red-200 bg-red-50/50" : "border-zinc-200")}>
+      <div className={cn("flex items-center gap-1 truncate text-xs font-medium", warn ? "text-red-700" : "text-zinc-500")}>
+        {warn && <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+        <span className="truncate">{t("dashboard.lowStock")}</span>
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <span className={cn("text-xl font-semibold tabular-nums tracking-tight", warn && "text-red-700")}>{total}</span>
+        {!warn && <span className="truncate text-xs text-zinc-500">{t("dashboard.allAboveMin")}</span>}
+      </div>
+      {warn && (
+        <div className="flex flex-wrap gap-x-2 text-xs text-red-700">
+          {low.map((s) => (
+            <Link key={s.site_id} to={`/stock/${s.site_id}?tab=products&low=1`} className="underline-offset-2 hover:underline">
+              {s.name} {s.low_count}
+            </Link>
+          ))}
+          {belowTotal > 0 && <span title={t("dashboard.belowTotalHint")}>{t("dashboard.belowTotal", { count: belowTotal })}</span>}
+        </div>
+      )}
     </div>
   );
 }

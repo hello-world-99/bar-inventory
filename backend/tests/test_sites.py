@@ -256,12 +256,30 @@ def test_only_a_site_with_nothing_recorded_can_be_deleted(client, admin_h, manag
     mins = client.get(f"{P}/products/{fish}", headers=staff_h).json()["location_mins"]
     assert [m["location_id"] for m in mins] == [kitchen["loc"]]
 
+    c3 = site(client, admin_h, "C3")  # so that HQ is not the last one
     r = client.delete(f"{P}/sites/{kitchen['site']}", headers=admin_h)  # HQ has a receipt and stock
     assert r.status_code == 409 and r.json()["detail"]["code"] == "site_in_use"
     assert "documents" in r.json()["detail"]["message"]
-    assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ"]
+    assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ", "C3"]
 
-    c3 = site(client, admin_h, "C3")  # a POS day alone keeps a site too
+    # a POS day alone keeps a site too
     assert upload(client, staff_h, site_id=c3["id"]).status_code in (200, 201)
     r = client.delete(f"{P}/sites/{c3['id']}", headers=admin_h)
     assert r.status_code == 409 and "POS days" in r.json()["detail"]["message"]
+
+
+def test_the_last_site_cannot_be_deleted(client, admin_h):
+    only = site(client, admin_h, "Solo")
+    r = client.delete(f"{P}/sites/{only['id']}", headers=admin_h)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "last_site"
+
+
+def test_dashboard_counts_low_stock_per_site(client, admin_h, staff_h, kitchen):
+    """The Low stock tile splits by site, each a link to its Products (reply 178)."""
+    stock_up(client, admin_h, kitchen, {"KIT-FISH": 2})
+    c2 = site(client, admin_h, "C2")
+    client.patch(f"{P}/products/{kitchen['KIT-FISH']}", json={"location_mins": [{"location_id": kitchen["loc"], "min_stock_base": "3"},
+                                                                                 {"location_id": c2["kitchen"], "min_stock_base": "1"},
+                                                                                 {"location_id": c2["bar"], "min_stock_base": "1"}]}, headers=admin_h)
+    d = client.get(f"{P}/dashboard", headers=staff_h).json()
+    assert {s["name"]: s["low_count"] for s in d["sites"]} == {"HQ": 1, "C2": 1}  # one product, counted once per site

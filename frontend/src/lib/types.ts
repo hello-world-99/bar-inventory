@@ -335,6 +335,8 @@ export interface SiteUsage {
   site_id: number;
   name: string;
   places: PlaceUsage[];
+  /** products at or below their minimum at this site's bar or kitchen */
+  low_count: number;
 }
 
 export interface LocationValue {

@@ -57,7 +57,10 @@ export function SitePage() {
           onChange={(v) => set("place", v === "all" ? null : v)}
         />
       </div>
-      {tab === "stock" ? (
+      {tab === "stock" && place && locationId === null ? (
+        // the chosen place is switched off: nothing here, as on Products (reply 178)
+        <p className="text-sm text-zinc-500">{t("stock.empty")}</p>
+      ) : tab === "stock" ? (
         <StockTab key={`${site.id}-${place}`} siteId={site.id} locationId={locationId} />
       ) : (
         <ProductsTab key={`${site.id}-${place}`} siteId={site.id} place={place as LocationKind | null} lowFirst={params.get("low") === "1"} />

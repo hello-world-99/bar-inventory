@@ -239,6 +239,9 @@ def delete_site(site_id: int, _: SiteAdmin, db: DbSession) -> None:
     site = db.get(Site, site_id, with_for_update=True)
     if site is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
+    if site.is_active and not db.scalar(select(exists().where(Site.is_active, Site.id != site_id))):
+        # without a site the Stock menu is empty and POS reports have nowhere to go (reply 178)
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "last_site", "message": f"{site.name} is the only location; it cannot be deleted"})
     places = list(db.scalars(select(Location.id).where(Location.site_id == site_id)))
     used = _site_in_use(db, site_id, places)
     if used:

@@ -87,6 +87,7 @@ class SiteUsage(BaseModel):
     site_id: int
     name: str
     places: list[PlaceUsage]  # bar, then kitchen
+    low_count: int = 0  # products at or below their minimum at the bar or the kitchen (all of them, not only the shown)
 
 
 class LocationValue(BaseModel):
@@ -205,6 +206,7 @@ def _site_usage(db) -> list[SiteUsage]:
         .where(Site.is_active, Location.is_active).order_by(Site.id, Location.kind)
     ).all()
     sites: dict[int, SiteUsage] = {}
+    low_at: dict[int, set[int]] = {}
     for site, loc in rows:
         place = PlaceUsage(location_id=loc.id, name=loc.name, kind=loc.kind, top=[], running_out=[])
         sites.setdefault(site.id, SiteUsage(site_id=site.id, name=site.name, places=[])).places.append(place)
@@ -221,6 +223,8 @@ def _site_usage(db) -> list[SiteUsage]:
             exact = max(here, Decimal(0)) / daily if daily > 0 else None
             minimum = mins.get((pid, loc.id))
             low = minimum is not None and here <= minimum
+            if low:
+                low_at.setdefault(site.id, set()).add(pid)
             if low or (exact is not None and exact < USAGE_DAYS):  # same as floor(exact) < 7
                 place.running_out.append(RunOutItem(**unit, total_qty_base=here, daily_base=daily.quantize(Decimal("0.001")),
                                                     days_left=math.floor(exact) if exact is not None else None, is_low=low,
@@ -230,4 +234,6 @@ def _site_usage(db) -> list[SiteUsage]:
         place.top = place.top[:TOP]
         place.running_out.sort(key=lambda x: (order[x.product_id] is None, order[x.product_id] or 0, x.name.lower()))
         place.running_out = place.running_out[:TOP]
+    for sid, s in sites.items():
+        s.low_count = len(low_at.get(sid, ()))
     return list(sites.values())

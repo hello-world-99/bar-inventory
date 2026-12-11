@@ -82,6 +82,8 @@
     "lowSplit_other": "{{total}} in total, {{count}} at locations",
     "lowTotal": "Total over all locations",
     "allAboveMin": "Everything is above its minimum.",
+    "belowTotal": "{{count}} below total min",
+    "belowTotalHint": "At or below the product's overall minimum (all locations together); see the product card",
     "byLocation": "Stock by location",
     "atLocation": "products here",
     "min": "min {{qty}}",
