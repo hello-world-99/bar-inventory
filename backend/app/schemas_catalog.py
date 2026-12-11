@@ -61,7 +61,8 @@ class LocationOut(ORM):
 class LocationCreate(BaseModel):
     name: Name
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
-    site_id: int | None = None  # with kind: a new bar or kitchen of the site (the old one inactive)
+    # refused when sent (409 fixed_places): a site's bar and kitchen come only with the site (owner, reply 162)
+    site_id: int | None = None
     kind: LocationKind | None = None
 
 

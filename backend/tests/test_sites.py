@@ -30,16 +30,20 @@ def test_admin_creates_a_site_with_its_bar_and_kitchen(client, admin_h, manager_
     locs = {x["name"]: x for x in client.get(f"{P}/locations", headers=staff_h).json()}
     assert (locs["HQ Bar"]["site_name"], locs["HQ Bar"]["kind"]) == ("HQ", "bar")
 
-    # locations are admin-only too; a second active bar in a site is refused, after deactivating the old one it is fine
+    # locations are admin-only too; a site's bar and kitchen stay, and no more are added (owner, reply 162)
     bar = next(p["id"] for p in hq["places"] if p["kind"] == "bar")
     body = {"name": "HQ Bar 2", "site_id": hq["id"], "kind": "bar"}
     assert client.post(f"{P}/locations", json=body, headers=manager_h).status_code == 403
     assert client.patch(f"{P}/locations/{bar}", json={"name": "Old bar"}, headers=manager_h).status_code == 403
-    assert client.post(f"{P}/locations", json=body, headers=admin_h).status_code == 409
-    assert client.post(f"{P}/locations", json={"name": "X", "site_id": hq["id"]}, headers=admin_h).status_code == 422  # kind missing
-    assert client.patch(f"{P}/locations/{bar}", json={"is_active": False}, headers=admin_h).status_code == 200
-    r = client.post(f"{P}/locations", json=body, headers=admin_h)
-    assert r.status_code == 201 and r.json()["kind"] == "bar"
+    for b in (body, {"name": "X", "site_id": hq["id"]}, {"name": "X", "kind": "bar"}):
+        r = client.post(f"{P}/locations", json=b, headers=admin_h)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "fixed_places"
+    r = client.patch(f"{P}/locations/{bar}", json={"is_active": False}, headers=admin_h)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "fixed_places"
+    assert client.patch(f"{P}/locations/{bar}", json={"name": "Main bar"}, headers=admin_h).json()["name"] == "Main bar"  # renaming stays
+    other = client.post(f"{P}/locations", json={"name": "Storage"}, headers=admin_h)  # outside the sites: as before
+    assert other.status_code == 201 and other.json()["site_id"] is None
+    assert client.patch(f"{P}/locations/{other.json()['id']}", json={"is_active": False}, headers=admin_h).status_code == 200
     assert client.patch(f"{P}/sites/{hq['id']}", json={"name": "Head"}, headers=manager_h).status_code == 403
     assert client.patch(f"{P}/sites/{hq['id']}", json={"name": "Head"}, headers=admin_h).json()["name"] == "Head"
 
@@ -120,13 +124,16 @@ def test_each_site_has_its_own_day_and_its_own_places(client, db, admin_h, staff
     assert r["last_imported"] is None
 
 
-def test_a_site_without_an_active_bar_cannot_write_off_bar_items(client, admin_h, staff_h, kitchen):
+def test_a_site_without_an_active_bar_cannot_write_off_bar_items(client, engine, admin_h, staff_h, kitchen):
+    """The API never deactivates a site's bar (reply 162); a bar made inactive before that (or by hand) still gives a
+    clear 422, not a 500."""
     rep = upload(client, staff_h).json()
     jager = next(x["pos_item_id"] for x in rep["unmapped"] if x["code"] == "001877")
     r = client.put(f"{P}/pos-items/{jager}", json={"station": "bar", "components": [{"product_id": kitchen["KIT-FISH"], "qty": "1"}]},
                    headers=admin_h)
     assert r.status_code == 200
-    assert client.patch(f"{P}/locations/{kitchen['bar']}", json={"is_active": False}, headers=admin_h).status_code == 200
+    with engine.begin() as c:
+        c.execute(text("UPDATE locations SET is_active = false WHERE id = :i"), {"i": kitchen["bar"]})
     rep = client.get(f"{P}/sales-imports/{rep['id']}", headers=staff_h).json()
     assert rep["missing_places"] == ["bar"]
     r = post(client, staff_h, rep, acknowledge_unmapped=True)

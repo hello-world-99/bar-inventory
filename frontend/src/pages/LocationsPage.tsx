@@ -3,11 +3,10 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
-import { useSites } from "@/components/pickers";
-import { Alert, Badge, Button, Card, cn, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, Card, cn, Field, Input, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
-import type { Location, LocationKind, Site } from "@/lib/types";
+import type { Location, Site } from "@/lib/types";
 
 /** A site (HQ, C2) comes with its bar and its kitchen (owner, replies 146-147; admin only). */
 function SiteForm({ onDone }: { onDone: () => void }) {
@@ -51,17 +50,11 @@ function LocationForm({ loc, onDone }: { loc?: Location; onDone: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(loc?.name ?? "");
   const [description, setDescription] = useState(loc?.description ?? "");
-  const sites = useSites().data ?? [];
-  const [site, setSite] = useState("");
-  const [kind, setKind] = useState<LocationKind>("bar");
   const save = useMutation({
     mutationFn: () =>
       loc
         ? api<Location>(`/locations/${loc.id}`, { method: "PATCH", body: { name, description } })
-        : api<Location>("/locations", {
-            method: "POST",
-            body: { name, description, ...(site ? { site_id: Number(site), kind } : {}) },
-          }),
+        : api<Location>("/locations", { method: "POST", body: { name, description } }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["locations"] });
       onDone();
@@ -82,28 +75,6 @@ function LocationForm({ loc, onDone }: { loc?: Location; onDone: () => void }) {
       <Field label={t("locations.description")}>
         <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={255} />
       </Field>
-      {!loc && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("sites.site")} hint={t("sites.placeHint")}>
-            <Select value={site} onChange={(e) => setSite(e.target.value)}>
-              <option value="">{t("sites.none")}</option>
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {site && (
-            <Field label={t("sites.kind")}>
-              <Select value={kind} onChange={(e) => setKind(e.target.value as LocationKind)}>
-                <option value="bar">{t("sites.kinds.bar")}</option>
-                <option value="kitchen">{t("sites.kinds.kitchen")}</option>
-              </Select>
-            </Field>
-          )}
-        </div>
-      )}
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending}>
           {loc ? t("common.save") : t("common.create")}
@@ -143,12 +114,8 @@ export function LocationsPage() {
         title={t("nav.locations")}
         actions={
           manage && (
-            <>
-              <Button variant="secondary" onClick={() => setEditing("new")}>
-                {t("locations.new")}
-              </Button>
-              <Button onClick={() => setNewSite(true)}>{t("sites.new")}</Button>
-            </>
+            // a site's bar and kitchen come with it and stay: no "new bar / kitchen" (owner, reply 162)
+            <Button onClick={() => setNewSite(true)}>{t("sites.new")}</Button>
           )
         }
       />
@@ -195,9 +162,12 @@ export function LocationsPage() {
                       <Button variant="ghost" onClick={() => setEditing(l)}>
                         {t("common.edit")}
                       </Button>
-                      <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>
-                        {l.is_active ? t("common.deactivate") : t("common.activate")}
-                      </Button>
+                      {/* a site's bar and kitchen cannot be removed (reply 162); places outside the sites as before */}
+                      {(!l.site_id || !l.is_active) && (
+                        <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>
+                          {l.is_active ? t("common.deactivate") : t("common.activate")}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </li>

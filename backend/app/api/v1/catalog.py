@@ -141,13 +141,10 @@ def list_locations(_: Viewer, db: DbSession, active: ActiveFilter = "active") ->
 
 @router.post("/locations", response_model=LocationOut, status_code=status.HTTP_201_CREATED)
 def create_location(body: LocationCreate, _: SiteAdmin, db: DbSession) -> LocationOut:
-    if (body.site_id is None) != (body.kind is None):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A place of a site needs both the site and the kind")
-    if body.site_id is not None:
-        site = db.get(Site, body.site_id)
-        if site is None or not site.is_active:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown or inactive site")
-    loc = Location(name=body.name, description=body.description, is_active=True, site_id=body.site_id, kind=body.kind)
+    # a site's bar and kitchen come with the site and stay (owner, reply 162): no more places are added to a site
+    if body.site_id is not None or body.kind is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "fixed_places", "message": "A site's bar and kitchen come with the site; no more can be added"})
+    loc = Location(name=body.name, description=body.description, is_active=True)
     db.add(loc)
     _commit(db)
     return _location_out(db, [loc])[0]
@@ -158,6 +155,8 @@ def update_location(location_id: int, body: LocationUpdate, _: SiteAdmin, db: Db
     loc = db.get(Location, location_id, with_for_update=True)
     if loc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found")
+    if body.is_active is False and loc.site_id is not None:  # owner, reply 162: a site's bar and kitchen cannot be removed
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "fixed_places", "message": "A site's bar and kitchen cannot be deactivated"})
     if body.is_active is False and loc.is_active:
         busy = db.scalar(
             select(exists().where(Inventory.location_id == loc.id, Inventory.status == InventoryStatus.in_progress))
