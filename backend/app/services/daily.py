@@ -33,6 +33,7 @@ from app.models import (
     PosItemComponent,
     PosStation,
     Product,
+    ProductLocationMin,
     SalesImport,
     SalesImportStatus,
     Site,
@@ -61,7 +62,8 @@ def daily_count(db: Session, location_id: int, day: date) -> Inventory | None:
 
 
 def start(db: Session, user: User, location_id: int) -> Inventory:
-    """Today's count of a kitchen: its shelf (every product with stock there) plus the products of the kitchen norms."""
+    """Today's count of a kitchen: its shelf (every product with stock there), the products of the kitchen norms and
+    those with a minimum at this kitchen. Completed without zeroing: a product left uncounted keeps its stock."""
     loc, _site = kitchen(db, location_id, active=True)
     day = sales.current_business_day(db)
     inv = inventory_service.start(db, user, loc.id, f"Daily count {day.isoformat()}", business_date=day)
@@ -73,8 +75,12 @@ def start(db: Session, user: User, location_id: int) -> Inventory:
         .where(PosItem.station == PosStation.kitchen, Product.is_active)
         .order_by(PosItemComponent.product_id)
     )
+    mins = db.scalars(
+        select(ProductLocationMin.product_id).join(Product, Product.id == ProductLocationMin.product_id)
+        .where(ProductLocationMin.location_id == loc.id, Product.is_active)
+    )
     db.add_all(InventoryLine(inventory_id=inv.id, product_id=pid, expected_at_start_base=Decimal(0), version=1)
-               for pid in norm if pid not in have)
+               for pid in sorted(set(norm) | set(mins)) if pid not in have)
     db.flush()
     return inv
 

@@ -68,8 +68,18 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
     rep = report(client, staff_h, loc)
     f = next(i for i in rep["items"] if i["product_id"] == fish)
     assert rep["pos_status"] == "done" and Decimal(f["ideal_base"]) == 4 and f["red"]
+    fries = next(i for i in rep["items"] if i["product_id"] == kitchen["KIT-FRIES"])  # on the list, not counted
+    assert fries["end_base"] is None and fries["fact_base"] is None and fries["diff_base"] is None
+    assert balance(db, kitchen["KIT-FRIES"], loc) == FULL_STOCK["KIT-FRIES"] - 2025  # not zeroed; written off by the POS day
+
+    # the POS day is corrected after the count: the file side follows, the counted stock stays (covered)
+    body = {"document_id": str(uuid.uuid4()), "reversal_id": str(uuid.uuid4()), "lines": [{"product_id": fish, "qty_base": "6"}]}
+    assert client.post(f"{P}/sales-imports/{imp['id']}/correct", json=body, headers=staff_h).status_code == 200
+    f = next(i for i in report(client, staff_h, loc)["items"] if i["product_id"] == fish)
+    assert (Decimal(f["ideal_base"]), Decimal(f["diff_base"]), f["red"]) == (6, -1, True)
+    assert balance(db, fish, loc) == 15
     assert client.patch(f"{P}/settings", json={"usage_diff_pct": 50}, headers=admin_h).json()["usage_diff_pct"] == 50
-    assert not next(i for i in report(client, staff_h, loc)["items"] if i["product_id"] == fish)["red"]  # 1 of 4 = 25 % < 50 %
+    assert not next(i for i in report(client, staff_h, loc)["items"] if i["product_id"] == fish)["red"]  # 1 of 6 < 50 %
 
     # the dashboard asks for yesterday's count once a kitchen has started doing them
     assert client.get(f"{P}/dashboard", headers=staff_h).json()["daily_missing"] == []

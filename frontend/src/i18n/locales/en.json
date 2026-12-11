@@ -548,7 +548,7 @@
   },
   "daily": {
     "tab": "Daily count",
-    "todayHint": "Tonight's count of the kitchen: what is left at the end of the day",
+    "todayHint": "Count what is left after the kitchen closes: sales after the count go into the next day",
     "pastDay": "A past business day",
     "start": "Start tonight's count",
     "continue": "Continue the count",
