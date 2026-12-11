@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
 import { useSites } from "@/components/pickers";
-import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, Card, cn, Field, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import type { Location, LocationKind, Site } from "@/lib/types";
@@ -167,39 +167,45 @@ export function LocationsPage() {
           <p className="text-sm text-zinc-500">{t("locations.empty")}</p>
         </Card>
       )}
-      {groups(locs.data ?? []).map(([siteName, list]) => (
-        <section key={siteName ?? "-"} className="mb-5">
-          <h2 className="mb-2 text-sm font-semibold text-zinc-800">{siteName ?? t("sites.other")}</h2>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {list.map((l) => (
-          <Card key={l.id} className={l.is_active ? "" : "opacity-60"}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="truncate font-semibold">{l.name}</h3>
-                {l.kind && <p className="text-xs text-zinc-500">{t(`sites.kinds.${l.kind}`)}</p>}
-                {l.description && <p className="mt-0.5 text-sm text-zinc-500">{l.description}</p>}
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                {!l.is_active && <Badge>{t("common.inactive")}</Badge>}
-                {l.has_active_inventory && <Badge tone="amber">{t("locations.counting")}</Badge>}
-              </div>
+      {/* a location is a site (HQ, C2); its bar and kitchen are inside it (owner, reply 159) */}
+      <div className="grid gap-3 md:grid-cols-2">
+        {groups(locs.data ?? []).map(([siteName, list]) => (
+          <Card key={siteName ?? "-"} className="p-0">
+            <div className="flex items-baseline justify-between gap-2 border-b border-zinc-100 px-4 py-3">
+              <h2 className="truncate text-lg font-semibold">{siteName ?? t("sites.other")}</h2>
+              <span className="shrink-0 text-sm text-zinc-500">
+                {t("locations.productCount", { count: list.reduce((n, l) => n + l.product_count, 0) })}
+              </span>
             </div>
-            <p className="mt-3 text-sm text-zinc-600">{t("locations.productCount", { count: l.product_count })}</p>
-            {manage && (
-              <div className="mt-4 flex gap-2">
-                <Button variant="secondary" onClick={() => setEditing(l)}>
-                  {t("common.edit")}
-                </Button>
-                <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>
-                  {l.is_active ? t("common.deactivate") : t("common.activate")}
-                </Button>
-              </div>
-            )}
+            <ul className="divide-y divide-zinc-100">
+              {list.map((l) => (
+                <li key={l.id} className={cn("flex flex-wrap items-center justify-between gap-2 px-4 py-2.5", !l.is_active && "opacity-60")}>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">{l.kind ? t(`sites.kinds.${l.kind}`) : l.name}</span>
+                      {!l.is_active && <Badge>{t("common.inactive")}</Badge>}
+                      {l.has_active_inventory && <Badge tone="amber">{t("locations.counting")}</Badge>}
+                    </div>
+                    <p className="truncate text-xs text-zinc-500">
+                      {[l.kind ? l.name : null, l.description || null, t("locations.productCount", { count: l.product_count })].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  {manage && (
+                    <div className="flex shrink-0 gap-1">
+                      <Button variant="ghost" onClick={() => setEditing(l)}>
+                        {t("common.edit")}
+                      </Button>
+                      <Button variant="ghost" disabled={toggle.isPending} onClick={() => (l.is_active && l.product_count > 0 ? setConfirm(l) : toggle.mutate(l))}>
+                        {l.is_active ? t("common.deactivate") : t("common.activate")}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           </Card>
         ))}
       </div>
-        </section>
-      ))}
       {newSite && (
         <Modal title={t("sites.new")} onClose={() => setNewSite(false)}>
           <SiteForm onDone={() => setNewSite(false)} />

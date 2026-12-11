@@ -209,8 +209,8 @@
     "pieceWeightHint": "Optional. Lets you count in grams too; can be changed at any time."
   },
   "locations": {
-    "new": "New location",
-    "edit": "Edit location",
+    "new": "New bar / kitchen",
+    "edit": "Edit bar / kitchen",
     "name": "Name",
     "namePlaceholder": "e.g. Main storage, Bar counter, Fridge",
     "description": "Description (optional)",
@@ -515,12 +515,12 @@
     "newPremix": "New premix"
   },
   "sites": {
-    "new": "New site",
-    "name": "Site name",
-    "nameHint": "It gets its own bar and kitchen, e.g. \"C2 Bar\" and \"C2 Kitchen\".",
-    "site": "Site",
-    "none": "None (outside the sites)",
-    "placeHint": "A site has one active bar and one active kitchen.",
+    "new": "New location",
+    "name": "Location name",
+    "nameHint": "A location (like HQ or C2) gets its own bar and kitchen.",
+    "site": "Location",
+    "none": "None (on its own)",
+    "placeHint": "A location has one active bar and one active kitchen.",
     "kind": "Place",
     "kinds": {
       "bar": "Bar",
