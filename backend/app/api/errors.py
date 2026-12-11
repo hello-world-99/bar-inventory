@@ -10,6 +10,7 @@ CONFLICT_MESSAGES = {
     "uq_locations_site_kind_active": "This site already has an active place of this kind (deactivate it first)",
     "uq_categories_name_active": "An active category with this name already exists",
     "uq_inventories_one_active_per_location": "This location already has an inventory in progress",
+    "uq_inventories_daily": "This kitchen already has its count for this business day",
 }
 
 

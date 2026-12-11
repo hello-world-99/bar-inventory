@@ -1,6 +1,7 @@
 """Dashboard (requirements 2.1): headline numbers, low stock, recent activity (every document type), recent counts."""
 
 import math
+from datetime import date
 from decimal import Decimal
 
 from typing import Annotated
@@ -15,6 +16,7 @@ from app.api.v1.inventories import InventoryOut, list_inventories
 from app.core.permissions import Perm
 from app.models import Inventory, InventoryStatus, Location, LocationKind, Product, ProductLocationMin, Site, StockBalance, Unit, User
 from app.schemas_docs import DocSummary
+from app.services import daily
 from app.services import usage as usage_service
 
 USAGE_DAYS = 7  # top usage: fact against ideal (item 6)
@@ -83,6 +85,13 @@ class PlaceUsage(BaseModel):
     running_out: list[RunOutItem]  # low here or lasting less than USAGE_DAYS, soonest first
 
 
+class MissingCount(BaseModel):
+    site_id: int
+    site_name: str
+    location_id: int
+    business_date: date
+
+
 class SiteUsage(BaseModel):
     site_id: int
     name: str
@@ -115,6 +124,7 @@ class Dashboard(BaseModel):
     usage_days: int
     forecast_days: int
     sites: list[SiteUsage]  # usage and forecast per bar and kitchen, grouped by site (replies 146-149)
+    daily_missing: list[MissingCount] = []  # kitchens whose evening count of yesterday was not completed (reply 185 p. 5)
     counts_in_progress: int  # inventories not yet completed or cancelled (owner's item 3, reply 135)
     recent_activity: list[DocSummary]  # latest documents of every type, replaces separate deliveries/write-offs (item 8)
     recent_inventories: list[InventoryOut]
@@ -189,6 +199,7 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         usage_days=USAGE_DAYS,
         forecast_days=FORECAST_DAYS,
         sites=_site_usage(db),
+        daily_missing=[MissingCount(site_id=s.id, site_name=s.name, location_id=loc.id, business_date=d) for s, loc, d in daily.missing_yesterday(db)],
         counts_in_progress=in_progress,
         recent_activity=list_documents(user, db, limit=8).items,
         recent_inventories=list_inventories(user, db, limit=5, exclude_cancelled=True),

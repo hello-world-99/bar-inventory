@@ -34,6 +34,7 @@ export interface AppSettings {
   timezone: string;
   business_day_starts_at: string;
   blind_count: boolean;
+  usage_diff_pct: number;
   usd_krw_rate: string | null;
   rate_mode: "auto" | "manual";
   rate_source: string | null;
@@ -272,6 +273,8 @@ export interface Inventory {
   location_name: string;
   status: InventoryStatus;
   comment: string;
+  /** the evening count of a kitchen (replies 184-188) */
+  business_date?: string | null;
   started_at: string;
   started_by_name: string;
   closed_at: string | null;
@@ -331,6 +334,55 @@ export interface PlaceUsage {
   running_out: RunOutItem[];
 }
 
+/** Daily kitchen count compared with the POS file (replies 184-188). */
+export interface DailyItem extends UnitInfo {
+  product_id: number;
+  name: string;
+  sku: string;
+  start_base: string | null;
+  start_counted: boolean;
+  in_base: string | null;
+  end_base: string | null;
+  fact_base: string | null;
+  ideal_base: string | null;
+  diff_base: string | null;
+  red: boolean;
+}
+
+export type DailyPos = "none" | "draft" | "done";
+
+export interface DailyReport {
+  location_id: number;
+  location_name: string;
+  site_id: number;
+  site_name: string;
+  business_date: string;
+  today: string;
+  count_id: number | null;
+  count_status: InventoryStatus | null;
+  previous_count_id: number | null;
+  pos_status: DailyPos;
+  pos_import_id: string | null;
+  diff_pct: number;
+  items: DailyItem[];
+  red_count: number;
+}
+
+export interface DailyDay {
+  business_date: string;
+  count_status: InventoryStatus | null;
+  pos_status: DailyPos;
+  compared: number;
+  red_count: number;
+}
+
+export interface MissingCount {
+  site_id: number;
+  site_name: string;
+  location_id: number;
+  business_date: string;
+}
+
 export interface SiteUsage {
   site_id: number;
   name: string;
@@ -365,6 +417,7 @@ export interface Dashboard {
   forecast_days: number;
   /** usage and forecast per bar and kitchen, grouped by site */
   sites: SiteUsage[];
+  daily_missing: MissingCount[];
   counts_in_progress: number;
   recent_activity: DocSummary[];
   recent_inventories: Inventory[];

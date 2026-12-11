@@ -45,6 +45,12 @@ export function DashboardPage() {
         !q.error && <p className="text-sm text-zinc-500">{t("common.loading")}</p>
       ) : (
         <div className="space-y-3">
+          {/* yesterday's evening count of a kitchen was not done (reply 185 p. 5) */}
+          {(d.daily_missing ?? []).map((m) => (
+            <Link key={m.location_id} to={`/stock/${m.site_id}?tab=daily&day=${m.business_date}`} className="block">
+              <Alert>{t("dashboard.dailyMissing", { site: m.site_name })}</Alert>
+            </Link>
+          ))}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <LowTile sites={d.sites} belowTotal={d.low_stock_count} />
             <Tile

@@ -29,3 +29,5 @@ class AppSettings(Base):
     business_day_starts_at: Mapped[time] = mapped_column(Time, default=time(6, 0))
     # Hide expected quantities in the count form. A hint for honesty, not a security control.
     blind_count: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Daily kitchen comparison: red above this percent difference between fact and the POS file (reply 186).
+    usage_diff_pct: Mapped[int] = mapped_column(SmallInteger, default=10, server_default="10")

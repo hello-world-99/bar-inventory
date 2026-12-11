@@ -4,10 +4,11 @@ import { useSites } from "@/components/pickers";
 import { Alert, cn, PageHeader } from "@/components/ui";
 import { errorMessage } from "@/lib/errors";
 import type { LocationKind } from "@/lib/types";
+import { DailyCountTab } from "./DailyCountTab";
 import { ProductsTab } from "./ProductsPage";
 import { StockTab } from "./StockPage";
 
-type Tab = "stock" | "products";
+type Tab = "stock" | "products" | "daily";
 
 /**
  * A site (HQ, C2) from the left menu "Stock" (owner, replies 171-175): its Stock and Products, filtered All / Bar /
@@ -19,7 +20,7 @@ export function SitePage() {
   const [params, setParams] = useSearchParams();
   const sites = useSites();
   const site = sites.data?.find((s) => String(s.id) === siteId);
-  const tab: Tab = params.get("tab") === "products" ? "products" : "stock";
+  const tab: Tab = params.get("tab") === "products" ? "products" : params.get("tab") === "daily" ? "daily" : "stock";
   const place = (["bar", "kitchen"] as const).find((k) => k === params.get("place")) ?? null;
   const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
@@ -32,6 +33,7 @@ export function SitePage() {
   if (!sites.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
   if (!site) return <Navigate to="/stock" replace />;
   const locationId = place ? (site.places.find((p) => p.kind === place && p.is_active)?.id ?? null) : null;
+  const kitchenId = site.places.find((p) => p.kind === "kitchen" && p.is_active)?.id ?? null;
 
   return (
     <>
@@ -43,9 +45,12 @@ export function SitePage() {
           options={[
             { value: "stock", label: t("nav.stock") },
             { value: "products", label: t("nav.products") },
+            // the evening count of the kitchen (owner, replies 184-188)
+            ...(kitchenId !== null ? [{ value: "daily", label: t("daily.tab") }] : []),
           ]}
           onChange={(v) => set("tab", v === "stock" ? null : v)}
         />
+        {tab !== "daily" && (
         <Segmented
           label={t("site.place")}
           value={place ?? "all"}
@@ -56,8 +61,13 @@ export function SitePage() {
           ]}
           onChange={(v) => set("place", v === "all" ? null : v)}
         />
+        )}
       </div>
-      {tab === "stock" && place && locationId === null ? (
+      {tab === "daily" && kitchenId !== null ? (
+        <DailyCountTab key={site.id} kitchenId={kitchenId} day={params.get("day")} onDay={(d) => set("day", d)} />
+      ) : tab === "daily" ? (
+        <p className="text-sm text-zinc-500">{t("stock.empty")}</p>
+      ) : tab === "stock" && place && locationId === null ? (
         // the chosen place is switched off: nothing here, as on Products (reply 178)
         <p className="text-sm text-zinc-500">{t("stock.empty")}</p>
       ) : tab === "stock" ? (

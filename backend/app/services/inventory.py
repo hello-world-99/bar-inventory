@@ -7,7 +7,7 @@ their checks under the same balance locks, so they always see a completed invent
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select, update
@@ -64,11 +64,12 @@ def _lock_inventory(db: Session, inventory_id: int, exclusive: bool) -> Inventor
 
 
 # -------------------------------------------------------------------- start
-def start(db: Session, user: User, location_id: int, comment: str) -> Inventory:
+def start(db: Session, user: User, location_id: int, comment: str, business_date: date | None = None) -> Inventory:
     loc = db.get(Location, location_id)
     if loc is None or not loc.is_active:
         raise error(422, "Unknown or inactive location", "inactive_location")
-    inv = Inventory(location_id=location_id, comment=comment, started_by=user.id, status=InventoryStatus.in_progress)
+    inv = Inventory(location_id=location_id, comment=comment, started_by=user.id, status=InventoryStatus.in_progress,
+                    business_date=business_date)
     db.add(inv)
     db.flush()  # the partial unique index rejects a second inventory in progress for this location
     # Lines: every active product that has a balance row here, including zero and negative balances

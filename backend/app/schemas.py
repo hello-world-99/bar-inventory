@@ -58,6 +58,7 @@ class SettingsOut(ORM):
     timezone: str
     business_day_starts_at: time
     blind_count: bool
+    usage_diff_pct: int
     usd_krw_rate: Decimal | None
     rate_mode: Literal["auto", "manual"]
     rate_source: str | None
@@ -75,6 +76,7 @@ class SettingsUpdate(BaseModel):
     timezone: str | None = None
     business_day_starts_at: time | None = None
     blind_count: bool | None = None
+    usage_diff_pct: int | None = Field(default=None, ge=1, le=100)
 
     @field_validator("timezone")
     @classmethod

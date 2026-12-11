@@ -1,9 +1,9 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Integer, Numeric, Text, func
+from sqlalchemy import BigInteger, Date, DateTime, Enum, ForeignKey, Integer, Numeric, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -24,6 +24,8 @@ class Inventory(Base):
         Enum(InventoryStatus, name="inventory_status"), default=InventoryStatus.in_progress
     )
     comment: Mapped[str] = mapped_column(Text, default="")
+    # The evening count of a site's kitchen for this business day (owner, replies 184-188); null for other counts.
+    business_date: Mapped[date | None] = mapped_column(Date)
     started_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Who/when CLOSED the inventory: completion for status=completed, cancellation for status=cancelled.

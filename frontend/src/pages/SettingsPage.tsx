@@ -41,6 +41,7 @@ export function SettingsPage() {
     if (!d || !isTime(d.business_day_starts_at)) return; // the field is outlined red
     const body: Record<string, unknown> = {
       venue_name: d.venue_name, timezone: d.timezone, business_day_starts_at: d.business_day_starts_at, blind_count: d.blind_count,
+      usage_diff_pct: d.usage_diff_pct,
     };
     // currency and exchange rate are hidden for now (owner, reply 69); the API still has them
     save.mutate(body);
@@ -79,6 +80,16 @@ export function SettingsPage() {
           </Field>
           <Field label={t("settings.businessDayStart")} hint={t("settings.businessDayHint")}>
             <TimeInput value={d.business_day_starts_at} onChange={(v) => setD({ ...d, business_day_starts_at: v })} required />
+          </Field>
+          <Field label={t("settings.usageDiffPct")} hint={t("settings.usageDiffPctHint")}>
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              required
+              value={d.usage_diff_pct}
+              onChange={(e) => setD({ ...d, usage_diff_pct: Number(e.target.value) })}
+            />
           </Field>
           <label className="flex items-start gap-3 sm:col-span-2">
             <input type="checkbox" className="mt-1 h-4 w-4" checked={d.blind_count} onChange={(e) => setD({ ...d, blind_count: e.target.checked })} />
