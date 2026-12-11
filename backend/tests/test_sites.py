@@ -117,6 +117,9 @@ def test_each_site_has_its_own_day_and_its_own_places(client, db, admin_h, staff
     assert client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": lines}, headers=admin_h).status_code == 201
     assert post(client, staff_h, rep, acknowledge_unmapped=True).status_code == 200
     assert balance(db, kitchen["KIT-FISH"], c2["kitchen"]) == 16 and balance(db, kitchen["KIT-FISH"], kitchen["loc"]) == 0
+    rows = client.get(f"{P}/stock", params={"site_id": c2["id"]}, headers=staff_h).json()  # left menu "Storage" (reply 171)
+    assert rows and {r["location_id"] for r in rows} == {c2["kitchen"]}
+    assert client.get(f"{P}/stock", params={"site_id": kitchen["site"]}, headers=staff_h).json() == []  # HQ has nothing
     again = upload(client, staff_h, site_id=c2["id"])
     assert again.status_code == 409 and again.json()["detail"]["code"] == "already_posted"
 

@@ -19,7 +19,8 @@
     "admin": "Administration",
     "sales": "Sales (POS)",
     "posItems": "POS norms",
-    "barMeasures": "Glasses & measures"
+    "barMeasures": "Glasses & measures",
+    "storage": "Storage"
   },
   "common": {
     "save": "Save",
@@ -294,7 +295,9 @@
   "stock": {
     "allLocations": "All locations",
     "includeZero": "Show zero balances",
-    "empty": "No stock yet."
+    "empty": "No stock yet.",
+    "allSites": "All locations",
+    "barAndKitchen": "Bar and kitchen"
   },
   "journal": {
     "type": "Operation",

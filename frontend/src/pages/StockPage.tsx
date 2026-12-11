@@ -3,8 +3,9 @@ import type { ColumnDef } from "@tanstack/react-table";
 import Big from "big.js";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/DataTable";
-import { useActiveLocations } from "@/components/pickers";
+import { useActiveLocations, useSites } from "@/components/pickers";
 import { Alert, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -16,13 +17,23 @@ export function StockPage() {
   const { t } = useTranslation();
   const qty = useQty();
   const catName = useCategoryName();
-  const locations = useActiveLocations();
-  const [location, setLocation] = useState("");
+  const allLocations = useActiveLocations();
+  // /stock?site=1: the stock of one site (its bar and kitchen), opened from the left menu "Storage" (reply 171)
+  const [searchParams] = useSearchParams();
+  const siteId = searchParams.get("site") ?? "";
+  const site = useSites().data?.find((s) => String(s.id) === siteId);
+  const locations = (allLocations.data ?? []).filter((l) => !siteId || String(l.site_id) === siteId);
+  const [picked, setLocation] = useState("");
+  const location = locations.some((l) => String(l.id) === picked) ? picked : "";
   const [search, setSearch] = useState("");
   const [includeZero, setIncludeZero] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
 
-  const params = new URLSearchParams({ ...(location ? { location_id: location } : {}), ...(includeZero ? { include_zero: "true" } : {}) });
+  const params = new URLSearchParams({
+    ...(location ? { location_id: location } : {}),
+    ...(siteId ? { site_id: siteId } : {}),
+    ...(includeZero ? { include_zero: "true" } : {}),
+  });
   const rows = useQuery({ queryKey: ["stock", params.toString()], queryFn: () => api<StockRow[]>(`/stock?${params}`) });
 
   const columns = useMemo<ColumnDef<StockRow, unknown>[]>(
@@ -64,12 +75,21 @@ export function StockPage() {
 
   return (
     <>
-      <PageHeader title={t("nav.stock")} />
+      <PageHeader
+        title={site ? `${t("nav.stock")} · ${site.name}` : t("nav.stock")}
+        actions={
+          siteId && (
+            <Link to="/stock" className="text-sm text-zinc-600 underline hover:text-zinc-900">
+              {t("stock.allSites")}
+            </Link>
+          )
+        }
+      />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Input type="search" placeholder={t("products.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("common.search")} />
         <Select value={location} onChange={(e) => setLocation(e.target.value)} aria-label={t("docs.location")}>
-          <option value="">{t("stock.allLocations")}</option>
-          {locations.data?.map((l) => (
+          <option value="">{site ? t("stock.barAndKitchen") : t("stock.allLocations")}</option>
+          {locations.map((l) => (
             <option key={l.id} value={l.id}>
               {l.name}
             </option>

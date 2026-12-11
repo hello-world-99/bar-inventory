@@ -22,6 +22,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useSites } from "./pickers";
 import { useAuth } from "@/auth/AuthContext";
 import { loadQueue } from "@/lib/countQueue";
 import type { Permission } from "@/lib/types";
@@ -78,6 +79,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, can, logout } = useAuth();
   const [unsent, setUnsent] = useState(0);
   const [changing, setChanging] = useState(false);
+  const here = useLocation();
+  const sites = useSites().data ?? []; // active sites; a new one shows up as soon as it is saved (cache "sites")
+  const siteParam = here.pathname === "/stock" ? new URLSearchParams(here.search).get("site") : null;
   const signOut = () => {
     const n = user ? loadQueue(user.id).length : 0;
     if (n > 0) setUnsent(n);
@@ -103,7 +107,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   className={({ isActive }) =>
                     cn(
                       "flex min-h-10 items-center gap-3 rounded-lg px-2 text-sm",
-                      isActive ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100",
+                      isActive && !(i.to === "/stock" && siteParam) ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100",
                     )
                   }
                 >
@@ -111,6 +115,26 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   {t(`nav.${i.key}`)}
                 </NavLink>
               ))}
+              {/* "Storage": one entry per active site, right after Dashboard / Stock (owner, reply 171) */}
+              {!s.key && sites.length > 0 && (
+                <div className="pt-5">
+                  <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">{t("nav.storage")}</div>
+                  {sites.map((site) => (
+                    <NavLink
+                      key={site.id}
+                      to={`/stock?site=${site.id}`}
+                      onClick={onNavigate}
+                      className={cn(
+                        "flex min-h-10 items-center gap-3 rounded-lg px-2 text-sm",
+                        siteParam === String(site.id) ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100",
+                      )}
+                    >
+                      <Warehouse className="h-4 w-4 shrink-0" aria-hidden />
+                      {site.name}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}

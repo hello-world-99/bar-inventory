@@ -314,6 +314,7 @@ def stock(
     _: Viewer,
     db: DbSession,
     location_id: int | None = None,
+    site_id: int | None = None,  # the bar and the kitchen of one site (left menu "Storage", reply 171)
     category_id: int | None = None,
     include_zero: bool = False,
     used_days: Annotated[int | None, Query(description="usage over the last 1, 7 or 30 business days")] = None,
@@ -326,6 +327,8 @@ def stock(
     )
     if location_id is not None:
         stmt = stmt.where(StockBalance.location_id == location_id)
+    if site_id is not None:
+        stmt = stmt.where(Location.site_id == site_id)
     if category_id is not None:
         stmt = stmt.where(Product.category_id == category_id)
     if not include_zero:
