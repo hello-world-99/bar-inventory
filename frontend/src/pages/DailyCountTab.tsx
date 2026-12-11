@@ -76,6 +76,7 @@ export function DailyCountTab({ kitchenId, day, onDay }: { kitchenId: number; da
         {r.pos_status === "none" && <p className="text-sm text-amber-700">{t("daily.waitingFile")}</p>}
         {r.pos_status === "draft" && <p className="text-sm text-zinc-500">{t("daily.draftFile")}</p>}
         {!r.previous_count_id && r.count_status && <p className="text-xs text-zinc-500">{t("daily.noYesterday")}</p>}
+        {r.yesterday_pos_missing && <p className="text-sm text-amber-700">{t("daily.yesterdayPosMissing")}</p>}
 
         <DailyTable r={r} />
       </div>

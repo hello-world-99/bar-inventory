@@ -22,7 +22,7 @@ def report(client, h, loc, day=None) -> dict:
     return r.json()
 
 
-def count_and_complete(client, h, loc, qty_by_pid) -> dict:
+def count_and_complete(client, h, loc, qty_by_pid, zero=False) -> dict:
     r = client.post(f"{P}/daily-counts", json={"location_id": loc}, headers=h)
     assert r.status_code == 201, r.text
     inv = r.json()
@@ -30,7 +30,7 @@ def count_and_complete(client, h, loc, qty_by_pid) -> dict:
         line = next(x for x in inv["lines"] if x["product_id"] == pid)
         r = client.put(f"{P}/inventories/{inv['id']}/lines/{pid}", json={"parts": [{"qty": str(q), "qty_unit": line["base_unit"]}]}, headers=h)
         assert r.status_code == 200, r.text
-    r = client.post(f"{P}/inventories/{inv['id']}/complete", json={}, headers=h)
+    r = client.post(f"{P}/inventories/{inv['id']}/complete", json={"zero_uncounted": zero}, headers=h)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -57,6 +57,7 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
     # no count yesterday: start = book stock at the start of the day (0), in = today's receipt
     assert (Decimal(f["start_base"]), f["start_counted"], Decimal(f["in_base"]), Decimal(f["end_base"]), Decimal(f["fact_base"])) == (0, False, 20, 15, 5)
     assert f["ideal_base"] is None and f["diff_base"] is None and not f["red"]
+    assert rep["yesterday_pos_missing"]  # book start and no POS file for yesterday: fact may hold two days (reply 191)
 
     # the POS file of the same day: 4 fish by the norms -> 1 more really left; 1 pcs > 10 % of 4 -> red
     imp = upload(client, staff_h, day=day).json()
@@ -93,9 +94,12 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
 
     # tonight: start = yesterday's count (15), in = a receipt of 3, counted 16 -> 2 left the kitchen
     stock_up(client, admin_h, kitchen, {"KIT-FISH": 3})
-    count_and_complete(client, staff_h, loc, {fish: 16})
+    wings_before = balance(db, kitchen["KIT-WINGS"], loc)
+    count_and_complete(client, staff_h, loc, {fish: 16}, zero=True)
+    assert balance(db, kitchen["KIT-WINGS"], loc) == wings_before > 0  # never zeroed on the evening count (reply 191)
     f = next(i for i in report(client, staff_h, loc)["items"] if i["product_id"] == fish)
     assert (Decimal(f["start_base"]), f["start_counted"], Decimal(f["in_base"]), Decimal(f["end_base"]), Decimal(f["fact_base"])) == (15, True, 3, 16, 2)
+    assert not report(client, staff_h, loc)["yesterday_pos_missing"]  # the start is yesterday's count
 
     week = client.get(f"{P}/daily-counts/week", params={"location_id": loc}, headers=staff_h).json()
     assert [w["business_date"] for w in week] == [(day - timedelta(days=i)).isoformat() for i in range(7)]

@@ -107,6 +107,7 @@ class Report:
     count: Inventory | None
     previous: Inventory | None  # yesterday's completed daily count
     pos: SalesImport | None
+    yesterday_pos_missing: bool  # book start while yesterday's POS day is not written off: fact may hold two days
     diff_pct: int
     items: list[Item]
 
@@ -178,7 +179,11 @@ def report(db: Session, location_id: int, day: date) -> Report:
         diff = (fact - want).quantize(QTY_QUANT) if fact is not None and want is not None else None
         red = diff is not None and abs(diff) >= p.unit_size and abs(diff) * 100 > want * pct
         items.append(Item(p, start, before is not None, inflow, end, fact, want, diff, red))
-    return Report(loc, site, day, count, prev, pos, pct, items)
+    missing = False
+    if prev is None and any(i.start is not None for i in items):
+        missing = not db.scalar(select(func.count()).select_from(SalesImport).where(
+            SalesImport.site_id == site.id, SalesImport.sales_date == day - timedelta(days=1), SalesImport.status.in_(sales.DONE)))
+    return Report(loc, site, day, count, prev, pos, missing, pct, items)
 
 
 def missing_yesterday(db: Session) -> list[tuple[Site, Location, date]]:

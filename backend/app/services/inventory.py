@@ -158,6 +158,8 @@ def clear_count(db: Session, inventory_id: int, product_id: int, version: int | 
 # ----------------------------------------------------------------- complete
 def complete(db: Session, user: User, inventory_id: int, zero_uncounted: bool) -> Inventory:
     inv = _lock_inventory(db, inventory_id, exclusive=True)
+    if inv.business_date is not None:
+        zero_uncounted = False  # the evening count of a kitchen never zeroes what was not counted (replies 189, 191)
     lines = list(db.scalars(select(InventoryLine).where(InventoryLine.inventory_id == inv.id).order_by(InventoryLine.product_id).with_for_update()))
     counted = [line for line in lines if line.counted_base is not None or zero_uncounted]
     if not any(line.counted_base is not None for line in lines) and not (zero_uncounted and lines):

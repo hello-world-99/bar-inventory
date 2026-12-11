@@ -242,21 +242,25 @@ function CompleteDialog({ inv, onClose }: { inv: Inventory; onClose: () => void 
     queryKey: ["sales-pending", inv.location_id],
     queryFn: () => api<PendingDays>(`/sales-imports/pending-days?location_id=${inv.location_id}`),
   }).data;
+  // the evening count of a kitchen: today's sales are expected to be in it (the POS file comes tomorrow), and nothing
+  // is zeroed - the list holds norm products that may simply not be on the shelf (replies 189, 191)
+  const daily = !!inv.business_date;
+  const pendingDays = (pendingSales?.days ?? []).filter((d) => !daily || d !== inv.business_date);
   return (
     <Modal title={t("inventory.completeTitle", { name: inv.location_name })} onClose={onClose}>
       <div className="space-y-4 text-sm">
         {done.error && <Alert>{errorMessage(done.error, t)}</Alert>}
         <p>{t("inventory.completeExplain")}</p>
-        {pendingSales && pendingSales.days.length > 0 && (
+        {pendingSales && pendingDays.length > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
             <p className="font-medium">{t("inventory.pendingSalesTitle")}</p>
             <p>
-              {t("inventory.pendingSales", { days: pendingSales.days.join(", ") })}
+              {t("inventory.pendingSales", { days: pendingDays.join(", ") })}
               {pendingSales.more > 0 && t("inventory.pendingSalesMore", { count: pendingSales.more })}
             </p>
           </div>
         )}
-        {uncounted > 0 && (
+        {uncounted > 0 && !daily && (
           <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={zero} onChange={(e) => setZero(e.target.checked)} />
             <span>

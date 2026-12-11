@@ -557,6 +557,7 @@
     "waitingFile": "Waiting for the POS file of this day: the comparison appears once it is uploaded.",
     "draftFile": "The POS file is uploaded but not written off yet; the comparison already uses it.",
     "noYesterday": "No count the day before: the start is the book stock at the start of the day (*).",
+    "yesterdayPosMissing": "Yesterday's POS file is not written off and there was no count yesterday: Used may include yesterday's sales too.",
     "week": "Last 7 days",
     "noFileShort": "no file",
     "empty": "Nothing to compare yet: start tonight's count.",

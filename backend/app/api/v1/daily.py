@@ -49,6 +49,7 @@ class DailyReport(BaseModel):
     previous_count_id: int | None
     pos_status: Literal["none", "draft", "done"]
     pos_import_id: str | None
+    yesterday_pos_missing: bool  # see services/daily.py: a warning, the rows are not coloured for it
     diff_pct: int
     items: list[DailyItem]
     red_count: int
@@ -70,7 +71,7 @@ def _out(r: svc.Report, today: date) -> DailyReport:
         location_id=r.location.id, location_name=r.location.name, site_id=r.site.id, site_name=r.site.name, business_date=r.day, today=today,
         count_id=r.count.id if r.count else None, count_status=r.count.status if r.count else None,
         previous_count_id=r.previous.id if r.previous else None, pos_status=r.pos_status, pos_import_id=str(r.pos.id) if r.pos else None,
-        diff_pct=r.diff_pct, items=items, red_count=sum(i.red for i in items),
+        yesterday_pos_missing=r.yesterday_pos_missing, diff_pct=r.diff_pct, items=items, red_count=sum(i.red for i in items),
     )
 
 

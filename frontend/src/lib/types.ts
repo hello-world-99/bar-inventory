@@ -363,6 +363,7 @@ export interface DailyReport {
   previous_count_id: number | null;
   pos_status: DailyPos;
   pos_import_id: string | null;
+  yesterday_pos_missing: boolean;
   diff_pct: number;
   items: DailyItem[];
   red_count: number;
