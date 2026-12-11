@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/lib/api";
-import type { Location, Page, Product } from "@/lib/types";
+import type { Location, Page, Product, Site } from "@/lib/types";
 import { inputUnits, type Unit } from "@/lib/units";
 import { cn, Input, Select } from "./ui";
 
@@ -16,6 +16,11 @@ export function useActiveProducts() {
 
 export function useActiveLocations() {
   return useQuery({ queryKey: ["locations", "active"], queryFn: () => api<Location[]>("/locations?active=active") });
+}
+
+/** Active sites (HQ, C2) with their bar and kitchen. */
+export function useSites() {
+  return useQuery({ queryKey: ["sites", "active"], queryFn: () => api<Site[]>("/sites") });
 }
 
 /** Search-as-you-type product chooser (name, SKU or exact barcode). Works with a scanner that types + Enter. */

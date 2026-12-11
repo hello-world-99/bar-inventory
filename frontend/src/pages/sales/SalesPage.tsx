@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { DataTable } from "@/components/DataTable";
-import { Alert, Button, Card, Field, Input, PageHeader } from "@/components/ui";
+import { Alert, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
+import { useSites } from "@/components/pickers";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime } from "@/lib/format";
@@ -26,12 +27,15 @@ function UploadCard({ defaultDate }: { defaultDate: string }) {
   const [day, setDay] = useState(defaultDate);
   const { user } = useAuth();
   const [preparedBy, setPreparedBy] = useState(user?.full_name || user?.username || "");
-  const [id, setId] = useState(uuidv4); // one id per chosen file+date: a retry after a lost response is the same upload
+  const [id, setId] = useState(uuidv4); // one id per chosen file+date+site: a retry after a lost response is the same upload
+  const sites = useSites().data ?? [];
+  const [picked, setSite] = useState<string>("");
+  const site = picked || String(sites[0]?.id ?? ""); // "which bar the report is from" (owner, reply 147)
   useEffect(() => setDay((d) => d || defaultDate), [defaultDate]);
 
   const up = useMutation({
     mutationFn: () =>
-      api<SalesImport>(`/sales-imports?${new URLSearchParams({ id, sales_date: day, file_name: file!.name, prepared_by: preparedBy.trim() })}`, {
+      api<SalesImport>(`/sales-imports?${new URLSearchParams({ id, sales_date: day, site_id: site, file_name: file!.name, prepared_by: preparedBy.trim() })}`, {
         method: "POST",
         body: file!,
         headers: { "Content-Type": XLSX },
@@ -46,12 +50,12 @@ function UploadCard({ defaultDate }: { defaultDate: string }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (file && day) up.mutate();
+    if (file && day && site) up.mutate();
   };
   return (
     <Card className="mb-6 p-4">
       {/* One row on wide screens; every field is "label + control" with no hint, so the controls line up (hints below). */}
-      <form onSubmit={submit} className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_11rem_auto]">
+      <form onSubmit={submit} className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_9rem_12rem_11rem_auto]">
         <div className="space-y-1.5">
           <span className="block text-sm font-medium text-zinc-700">{t("sales.file")}</span>
           {/* The browser's own file input is labelled in the OS language; this one is always English. */}
@@ -70,6 +74,24 @@ function UploadCard({ defaultDate }: { defaultDate: string }) {
             <span className={file ? "min-w-0 truncate text-zinc-800" : "min-w-0 truncate text-zinc-500"}>{file ? file.name : t("sales.noFileChosen")}</span>
           </label>
         </div>
+        <Field label={t("sales.site")}>
+          <Select
+            className="h-10"
+            value={site}
+            onChange={(e) => {
+              setSite(e.target.value);
+              setId(uuidv4());
+              up.reset();
+            }}
+            required
+          >
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label={t("sales.preparedBy")}>
           <Input className="h-10" value={preparedBy} maxLength={100} onChange={(e) => setPreparedBy(e.target.value)} />
         </Field>
@@ -84,12 +106,12 @@ function UploadCard({ defaultDate }: { defaultDate: string }) {
             required
           />
         </Field>
-        <Button type="submit" className="h-10" disabled={!file || !isDate(day) || up.isPending}>
+        <Button type="submit" className="h-10" disabled={!file || !isDate(day) || !site || up.isPending}>
           <Upload className="h-4 w-4" /> {up.isPending ? t("common.loading") : t("sales.upload")}
         </Button>
       </form>
       <p className="mt-2 text-xs text-zinc-500">
-        {t("sales.fileHint")}. {t("sales.preparedByHint")}. {t("sales.dateHint")}
+        {t("sales.fileHint")}. {t("sales.siteHint")}. {t("sales.preparedByHint")}. {t("sales.dateHint")}
       </p>
       {up.error && (
         <div className="mt-3">
@@ -121,7 +143,7 @@ export function SalesPage() {
     () => [
       { id: "date", header: t("sales.salesDate"), accessorKey: "sales_date" },
       { id: "status", header: t("sales.status"), accessorKey: "status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-      { id: "location", header: t("docs.location"), accessorFn: (r) => r.location_name ?? "" },
+      { id: "site", header: t("sales.site"), accessorFn: (r) => r.site_name },
       { id: "file", header: t("sales.file"), accessorKey: "file_name" },
       { id: "items", header: t("sales.itemsSold"), accessorFn: (r) => Number(r.total_qty) },
       { id: "prepared", header: t("sales.preparedBy"), accessorFn: (r) => r.prepared_by ?? "" },

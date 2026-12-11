@@ -1,4 +1,4 @@
-"""Categories, storage locations and products (requirements 2.2, 2.3)."""
+"""Categories, sites and their locations, products (requirements 2.2, 2.3; sites: replies 146-152)."""
 
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -22,8 +22,10 @@ from app.models import (
     InventoryLine,
     InventoryStatus,
     Location,
+    LocationKind,
     Product,
     ProductLocationMin,
+    Site,
     StockBalance,
     StockDocumentLine,
     StockMovement,
@@ -40,6 +42,10 @@ from app.schemas_catalog import (
     LocationOut,
     LocationUpdate,
     ProductCreate,
+    SiteCreate,
+    SiteOut,
+    SitePlace,
+    SiteUpdate,
     ProductHistory,
     ProductDetail,
     ProductOut,
@@ -49,6 +55,7 @@ from app.schemas_catalog import (
 
 router = APIRouter(tags=["catalog"])
 Manager = Annotated[User, Depends(require(Perm.manage_catalog))]
+SiteAdmin = Annotated[User, Depends(require(Perm.manage_sites))]
 Viewer = Annotated[User, Depends(require(Perm.view))]
 ActiveFilter = Literal["active", "inactive", "all"]
 
@@ -74,7 +81,7 @@ def list_categories(_: Viewer, db: DbSession, active: ActiveFilter = "active") -
 
 @router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 def create_category(body: CategoryCreate, _: Manager, db: DbSession) -> Category:
-    c = Category(name=body.name, area=body.area, is_active=True)
+    c = Category(name=body.name, is_active=True)
     db.add(c)
     _commit(db)
     return c
@@ -89,8 +96,6 @@ def update_category(category_id: int, body: CategoryUpdate, _: Manager, db: DbSe
         if c.code is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Built-in categories cannot be renamed (they are translated)")
         c.name = body.name
-    if "area" in body.model_fields_set:
-        c.area = body.area
     if body.is_active is not None:
         c.is_active = body.is_active
     _commit(db)
@@ -116,9 +121,12 @@ def _location_out(db: Session, locs: list[Location]) -> list[LocationOut]:
             )
         )
     )
+    site_ids = {loc.site_id for loc in locs if loc.site_id is not None}
+    sites = dict(db.execute(select(Site.id, Site.name).where(Site.id.in_(site_ids))).all()) if site_ids else {}
     out = []
     for loc in locs:
         o = LocationOut.model_validate(loc)
+        o.site_name = sites.get(loc.site_id)
         o.product_count = counts.get(loc.id, 0)
         o.has_active_inventory = loc.id in active_inv
         out.append(o)
@@ -132,15 +140,21 @@ def list_locations(_: Viewer, db: DbSession, active: ActiveFilter = "active") ->
 
 
 @router.post("/locations", response_model=LocationOut, status_code=status.HTTP_201_CREATED)
-def create_location(body: LocationCreate, _: Manager, db: DbSession) -> LocationOut:
-    loc = Location(name=body.name, description=body.description, is_active=True)
+def create_location(body: LocationCreate, _: SiteAdmin, db: DbSession) -> LocationOut:
+    if (body.site_id is None) != (body.kind is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A place of a site needs both the site and the kind")
+    if body.site_id is not None:
+        site = db.get(Site, body.site_id)
+        if site is None or not site.is_active:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown or inactive site")
+    loc = Location(name=body.name, description=body.description, is_active=True, site_id=body.site_id, kind=body.kind)
     db.add(loc)
     _commit(db)
     return _location_out(db, [loc])[0]
 
 
 @router.patch("/locations/{location_id}", response_model=LocationOut)
-def update_location(location_id: int, body: LocationUpdate, _: Manager, db: DbSession) -> LocationOut:
+def update_location(location_id: int, body: LocationUpdate, _: SiteAdmin, db: DbSession) -> LocationOut:
     loc = db.get(Location, location_id, with_for_update=True)
     if loc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found")
@@ -156,6 +170,50 @@ def update_location(location_id: int, body: LocationUpdate, _: Manager, db: DbSe
             setattr(loc, field, value)
     _commit(db)
     return _location_out(db, [loc])[0]
+
+
+# =========================================================================== sites
+def _site_out(db: Session, sites: list[Site]) -> list[SiteOut]:
+    places: dict[int, list[SitePlace]] = {}
+    rows = db.scalars(select(Location).where(Location.site_id.in_([s.id for s in sites])).order_by(Location.kind, Location.is_active.desc(), Location.id))
+    for loc in rows:
+        places.setdefault(loc.site_id, []).append(SitePlace.model_validate(loc))
+    return [SiteOut(id=s.id, name=s.name, is_active=s.is_active, places=places.get(s.id, [])) for s in sites]
+
+
+@router.get("/sites", response_model=list[SiteOut])
+def list_sites(_: Viewer, db: DbSession, active: ActiveFilter = "active") -> list[SiteOut]:
+    return _site_out(db, list(db.scalars(select(Site).where(_active_clause(Site.is_active, active)).order_by(Site.id))))
+
+
+@router.post("/sites", response_model=SiteOut, status_code=status.HTTP_201_CREATED)
+def create_site(body: SiteCreate, _: SiteAdmin, db: DbSession) -> SiteOut:
+    """A site comes with its bar and its kitchen (owner, reply 146: separate accounting for each of them)."""
+    site = Site(name=body.name, is_active=True)
+    db.add(site)
+    try:
+        db.flush()
+    except IntegrityError as e:
+        db.rollback()
+        raise integrity_to_http(e) from None
+    for kind in (LocationKind.bar, LocationKind.kitchen):
+        db.add(Location(name=f"{body.name} {kind.value.capitalize()}"[:64], description="", is_active=True, site_id=site.id, kind=kind))
+    _commit(db)
+    return _site_out(db, [site])[0]
+
+
+@router.patch("/sites/{site_id}", response_model=SiteOut)
+def update_site(site_id: int, body: SiteUpdate, _: SiteAdmin, db: DbSession) -> SiteOut:
+    """Renaming a site leaves the names of its places alone; an inactive site takes no new POS reports."""
+    site = db.get(Site, site_id, with_for_update=True)
+    if site is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
+    if body.name is not None:
+        site.name = body.name
+    if body.is_active is not None:
+        site.is_active = body.is_active
+    _commit(db)
+    return _site_out(db, [site])[0]
 
 
 # ======================================================================== products

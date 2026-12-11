@@ -5,6 +5,7 @@ export type Role = "admin" | "manager" | "staff";
 export type Permission =
   | "view"
   | "manage_catalog"
+  | "manage_sites"
   | "post_receipt"
   | "post_write_off"
   | "manual_write_off"
@@ -48,14 +49,21 @@ export interface TokenOut {
   expires_in: number;
 }
 
-export type CategoryArea = "kitchen" | "bar";
+/** A place of a site: its bar or its kitchen. */
+export type LocationKind = "bar" | "kitchen";
+
+/** A venue (HQ, C2) with its own bar and kitchen; created by an admin only. */
+export interface Site {
+  id: number;
+  name: string;
+  is_active: boolean;
+  places: { id: number; name: string; kind: LocationKind; is_active: boolean }[];
+}
 
 export interface Category {
   id: number;
   code: string | null;
   name: string;
-  /** kitchen / bar / neither (null): splits usage on the dashboard */
-  area: CategoryArea | null;
   is_active: boolean;
 }
 
@@ -70,6 +78,10 @@ export interface Location {
   name: string;
   description: string;
   is_active: boolean;
+  site_id: number | null;
+  site_name: string | null;
+  /** the bar or the kitchen of the site; null: a place outside the sites */
+  kind: LocationKind | null;
   product_count: number;
   has_active_inventory: boolean;
 }
@@ -285,7 +297,7 @@ export interface LowAtLocationItem extends LowStockItem {
 }
 
 /** Usage over usage_days: fact = what left the stock (POS, manual write-offs, count shortages); ideal = POS by norms. */
-export interface UsageItem extends UnitInfo {
+export interface FactUsageItem extends UnitInfo {
   product_id: number;
   name: string;
   sku: string;
@@ -293,7 +305,7 @@ export interface UsageItem extends UnitInfo {
   ideal_base: string;
 }
 
-/** Stock against the average fact usage over forecast_days; days_left null = no usage. */
+/** Stock of the place against its average fact usage over forecast_days closed days; days_left null = no usage. */
 export interface RunOutItem extends UnitInfo {
   product_id: number;
   name: string;
@@ -301,12 +313,24 @@ export interface RunOutItem extends UnitInfo {
   total_qty_base: string;
   daily_base: string;
   days_left: number | null;
+  /** at or below the product's minimum at this place */
   is_low: boolean;
+  min_stock_base: string | null;
 }
 
-export interface AreaUsage {
-  top: UsageItem[];
+/** One bar or kitchen. */
+export interface PlaceUsage {
+  location_id: number;
+  name: string;
+  kind: LocationKind;
+  top: FactUsageItem[];
   running_out: RunOutItem[];
+}
+
+export interface SiteUsage {
+  site_id: number;
+  name: string;
+  places: PlaceUsage[];
 }
 
 export interface LocationValue {
@@ -315,6 +339,9 @@ export interface LocationValue {
   value: string;
   product_count: number;
   is_active: boolean;
+  site_id: number | null;
+  site_name: string | null;
+  kind: LocationKind | null;
 }
 
 export interface Dashboard {
@@ -330,7 +357,8 @@ export interface Dashboard {
   low_at_location: LowAtLocationItem[];
   usage_days: number;
   forecast_days: number;
-  usage: Record<CategoryArea, AreaUsage>;
+  /** usage and forecast per bar and kitchen, grouped by site */
+  sites: SiteUsage[];
   counts_in_progress: number;
   recent_activity: DocSummary[];
   recent_inventories: Inventory[];
@@ -346,6 +374,10 @@ export interface SalesImportSummary {
   file_name: string;
   total_qty: string;
   total_revenue: string | null;
+  /** "which bar the report is from", chosen at upload */
+  site_id: number;
+  site_name: string;
+  /** days written off at one location before the sites */
   location_id: number | null;
   location_name: string | null;
   write_off_id: string | null;
@@ -366,8 +398,13 @@ export interface UsagePart {
   qty_base: string;
 }
 
+/** A product's usage at one place: used at the bar and at the kitchen = two items. */
 export interface UsageItem extends UnitInfo {
   product_id: number;
+  /** null: the site has no active place of this kind */
+  location_id: number | null;
+  location_name: string | null;
+  location_kind: LocationKind | null;
   product_name: string;
   product_sku: string;
   is_active: boolean;
@@ -405,7 +442,10 @@ export interface SalesImport extends SalesImportSummary {
   warnings: SalesWarning[];
   items: UsageItem[];
   unmapped: PosLine[];
-  not_kitchen: PosLine[];
+  /** items marked "skip": never written off */
+  skipped: PosLine[];
+  /** the site has no active bar / kitchen for some sold items */
+  missing_places: LocationKind[];
   line_count: number;
 }
 
@@ -437,11 +477,14 @@ export interface NormLine {
   measure_amount: string | null;
 }
 
+export type PosStation = "kitchen" | "bar" | "skip";
+
 export interface PosItem {
   id: number;
   code: string;
   name: string;
-  not_kitchen: boolean;
+  /** where it is written off: the bar or the kitchen of the report's site, or never (skip) */
+  station: PosStation;
   /** recalculated from the lines: the result, never edited directly */
   components: PosComponent[];
   lines: NormLine[];

@@ -60,8 +60,9 @@ def usage(db: Session, days: int, *, by_location: bool) -> dict[tuple, tuple[Dec
     return {k: (v[0], v[1]) for k, v in out.items()}
 
 
-def fact_and_ideal(db: Session, days: int, *, closed: bool = False) -> dict[int, tuple[Decimal, Decimal]]:
-    """{product_id: (fact, ideal)} over all locations for the last `days` business days (owner, replies 139-141, variant A).
+def fact_and_ideal(db: Session, days: int, *, closed: bool = False) -> dict[tuple[int, int], tuple[Decimal, Decimal]]:
+    """{(product_id, location_id): (fact, ideal)} for the last `days` business days (owner, replies 139-141, variant A;
+    per place: replies 146-149).
     closed=True: the `days` CLOSED business days before today's, today's unfinished day left out (owner, reply 145).
 
     fact  — everything that really left the stock: write-offs of every reason (POS included) and count shortages,
@@ -80,12 +81,13 @@ def fact_and_ideal(db: Session, days: int, *, closed: bool = False) -> dict[int,
     rows = db.execute(
         select(
             StockMovement.product_id,
+            StockMovement.location_id,
             func.sum(case((is_fact, StockMovement.delta_base), else_=0)),
             func.sum(case((is_pos, StockMovement.delta_base), else_=0)),
         )
         .join(StockDocument, StockDocument.id == StockMovement.document_id)
         .outerjoin(orig, orig.id == StockDocument.reversal_of)
         .where(*_window(db, days, closed), is_fact)
-        .group_by(StockMovement.product_id)
+        .group_by(StockMovement.product_id, StockMovement.location_id)
     ).all()
-    return {pid: (-Decimal(f), -Decimal(i)) for pid, f, i in rows}  # movements are negative when stock leaves
+    return {(pid, loc): (-Decimal(f), -Decimal(i)) for pid, loc, f, i in rows}  # movements are negative when stock leaves

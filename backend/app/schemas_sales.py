@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.models import BaseUnit, SalesImportStatus, Unit
+from app.models import BaseUnit, LocationKind, PosStation, SalesImportStatus, Unit
 from app.schemas_docs import PositiveQty, QtyIn
 
 
@@ -20,7 +20,12 @@ class UsagePart(BaseModel):
 
 
 class UsageItem(BaseModel):
+    """A product's usage at one place: a product used at the bar and at the kitchen is two items."""
+
     product_id: int
+    location_id: int | None  # None: the site has no active place of this kind (a draft cannot be written off)
+    location_name: str | None
+    location_kind: LocationKind | None
     product_name: str
     product_sku: str
     unit: Unit
@@ -30,13 +35,13 @@ class UsageItem(BaseModel):
     qty_base: Decimal
     unit_cost_base: Decimal
     amount: Decimal
-    balance_base: Decimal | None  # at the chosen location (drafts only)
+    balance_base: Decimal | None  # at this place (drafts only)
     total_base: Decimal | None = None  # over all locations (drafts only): "running out" compares this to the minimum
     min_stock_base: Decimal
     # Not written off: this completed inventory counted it after the sales (drafts: would be skipped).
     covered_inventory_id: int | None = None
     covered_at: datetime | None = None
-    written_off_base: Decimal | None = None  # what the write-off holds for this product (written-off reports)
+    written_off_base: Decimal | None = None  # what the write-off holds for this product here (written-off reports)
     parts: list[UsagePart]
 
 
@@ -55,7 +60,9 @@ class SalesImportSummary(BaseModel):
     file_name: str
     total_qty: Decimal
     total_revenue: Decimal | None
-    location_id: int | None
+    site_id: int
+    site_name: str
+    location_id: int | None  # days written off at one location before the sites (migration 0013)
     location_name: str | None
     write_off_id: uuid.UUID | None
     uploaded_by_name: str
@@ -71,8 +78,9 @@ class SalesImportOut(SalesImportSummary):
     covered_inventory_id: int | None
     warnings: list[dict[str, Any]]
     items: list[UsageItem]
-    unmapped: list[PosLineOut]  # kitchen status unknown: no norm and not marked "not kitchen"
-    not_kitchen: list[PosLineOut]
+    unmapped: list[PosLineOut]  # sold, no norm, not marked "skip"
+    skipped: list[PosLineOut]  # marked "skip": never written off
+    missing_places: list[LocationKind] = []  # the site has no active bar / kitchen for some sold items
     line_count: int
 
 
@@ -85,13 +93,13 @@ class PostLineIn(BaseModel):
     """A product's usage as corrected in the report before writing off (owner, 2026-11-25)."""
 
     product_id: int
+    location_id: int | None = None  # needed only when the product is used at both places of the site
     qty_base: Decimal = Field(ge=0, max_digits=14, decimal_places=3)  # 0: do not write this product off
     unit_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)  # per product unit
 
 
 class PostIn(BaseModel):
     document_id: uuid.UUID  # client-generated id of the write-off; a retry returns the same report
-    location_id: int
     allow_negative: bool = False
     acknowledge_unmapped: bool = False
     lines: list[PostLineIn] = Field(default_factory=list, max_length=500)
@@ -149,7 +157,7 @@ class PosItemOut(BaseModel):
     id: int
     code: str
     name: str
-    not_kitchen: bool
+    station: PosStation
     components: list[ComponentOut]  # recalculated from the lines: the result, never edited directly
     lines: list[NormLineOut] = []
     updated_at: datetime
@@ -172,13 +180,14 @@ class NormLineIn(BaseModel):
 
 
 class PosItemIn(BaseModel):
-    not_kitchen: bool = False
+    station: PosStation | None = None  # None: keep the item's station
     lines: list[NormLineIn] | None = Field(default=None, max_length=20)
     components: list[QtyIn] = Field(default_factory=list, max_length=20)  # older clients: plain lines, no measures
 
 
-class NotKitchenIn(BaseModel):
+class StationIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000)
+    station: PosStation
 
 
 class PendingDays(BaseModel):

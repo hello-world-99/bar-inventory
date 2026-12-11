@@ -6,6 +6,8 @@ CONFLICT_MESSAGES = {
     "uq_products_sku_active": "An active product with this SKU already exists",
     "uq_products_barcode_active": "An active product with this barcode already exists",
     "uq_locations_name_active": "An active location with this name already exists",
+    "uq_sites_name": "A site with this name already exists",
+    "uq_locations_site_kind_active": "This site already has an active place of this kind (deactivate it first)",
     "uq_categories_name_active": "An active category with this name already exists",
     "uq_inventories_one_active_per_location": "This location already has an inventory in progress",
 }

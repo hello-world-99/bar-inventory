@@ -7,7 +7,8 @@ from app.models.user import Role
 
 class Perm(str, enum.Enum):
     view = "view"  # dashboard, stock, catalog, journal
-    manage_catalog = "manage_catalog"  # products, categories, locations
+    manage_catalog = "manage_catalog"  # products, categories
+    manage_sites = "manage_sites"  # sites and their places (locations): admin only (owner, reply 147)
     post_receipt = "post_receipt"
     post_write_off = "post_write_off"  # POS sales write-off (daily report)
     manual_write_off = "manual_write_off"  # Write-offs page: spoilage, breakage, staff meal... (owner: admin and manager)
@@ -23,7 +24,7 @@ class Perm(str, enum.Enum):
 ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
     Role.admin: frozenset(Perm),
     # owner, reply 110: "almost an admin" - not users, not settings
-    Role.manager: frozenset(Perm) - {Perm.manage_users, Perm.manage_settings},
+    Role.manager: frozenset(Perm) - {Perm.manage_users, Perm.manage_settings, Perm.manage_sites},
     Role.staff: frozenset(
         {
             Perm.view,

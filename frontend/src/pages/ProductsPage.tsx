@@ -12,7 +12,7 @@ import { Alert, Badge, Button, cn, Field, Input, PageHeader, Select } from "@/co
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
-import type { Category, CategoryArea, Page, Product, ProductDetail } from "@/lib/types";
+import type { Category, Page, Product, ProductDetail } from "@/lib/types";
 import { BASE_OF, fromBase, isContainer, plain, toBase, UNITS, type Unit } from "@/lib/units";
 
 export function useCategoryName() {
@@ -337,44 +337,6 @@ function placeRows(p: ProductDetail, names: Map<number, string>): ProductDetail[
   return [...p.balances, ...extra];
 }
 
-// ------------------------------------------------------------------- categories
-/** Area of each category (kitchen / bar / neither): the dashboard splits usage by it (owner, reply 138). */
-function CategoriesDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const catName = useCategoryName();
-  const qc = useQueryClient();
-  const cats = useQuery({ queryKey: ["categories", "all"], queryFn: () => api<Category[]>("/categories?active=all") });
-  const save = useMutation({
-    mutationFn: ({ id, area }: { id: number; area: CategoryArea | null }) => api<Category>(`/categories/${id}`, { method: "PATCH", body: { area } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["categories"] }),
-  });
-  return (
-    <Modal title={t("products.categories")} onClose={onClose}>
-      <p className="mb-3 text-sm text-zinc-500">{t("products.areaHint")}</p>
-      {save.error && <Alert>{errorMessage(save.error, t)}</Alert>}
-      <div className="divide-y divide-zinc-100">
-        {cats.data?.map((c) => (
-          <div key={c.id} className="flex items-center justify-between gap-3 py-2">
-            <span className={cn("min-w-0 truncate text-sm", !c.is_active && "text-zinc-400")}>{catName(c)}</span>
-            <div className="w-36 shrink-0">
-            <Select
-              aria-label={`${t("products.area")}: ${catName(c)}`}
-              value={c.area ?? ""}
-              disabled={save.isPending}
-              onChange={(e) => save.mutate({ id: c.id, area: (e.target.value || null) as CategoryArea | null })}
-            >
-              <option value="kitchen">{t("products.areas.kitchen")}</option>
-              <option value="bar">{t("products.areas.bar")}</option>
-              <option value="">{t("products.areas.none")}</option>
-            </Select>
-            </div>
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
-
 // ------------------------------------------------------------------------- page
 type ActiveFilter = "active" | "inactive" | "all";
 
@@ -387,7 +349,6 @@ export function ProductsPage() {
   const [active, setActive] = useState<ActiveFilter>("active");
   const [lowOnly, setLowOnly] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [editingCats, setEditingCats] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
 
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<Category[]>("/categories") });
@@ -430,14 +391,7 @@ export function ProductsPage() {
       <PageHeader
         title={t("nav.products")}
         actions={
-          can("manage_catalog") && (
-            <>
-              <Button variant="secondary" onClick={() => setEditingCats(true)}>
-                {t("products.categories")}
-              </Button>
-              <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>
-            </>
-          )
+          can("manage_catalog") && <Button onClick={() => setCreating(true)}>{t("products.new")}</Button>
         }
       />
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -487,7 +441,6 @@ export function ProductsPage() {
         </Modal>
       )}
       {openId !== null && <ProductView id={openId} onClose={() => setOpenId(null)} />}
-      {editingCats && <CategoriesDialog onClose={() => setEditingCats(false)} />}
     </>
   );
 }

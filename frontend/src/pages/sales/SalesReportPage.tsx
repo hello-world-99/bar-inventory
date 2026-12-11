@@ -6,8 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
-import { LocationSelect, useActiveLocations } from "@/components/pickers";
-import { Alert, Badge, Button, Card, cn, Field, Input } from "@/components/ui";
+import { Alert, Badge, Button, Card, cn, Input } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useCurrency, useDateTime, useQty, type Currency } from "@/lib/format";
@@ -16,25 +15,6 @@ import { baseUnitInfo, plain } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 import { DocumentView } from "../documents/DocumentView";
 import { NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
-
-const LOCATION_KEY = "bar-inventory.sales-location";
-
-function rememberedLocation(): number | null {
-  try {
-    const v = localStorage.getItem(LOCATION_KEY);
-    return v ? Number(v) : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(id: number) {
-  try {
-    localStorage.setItem(LOCATION_KEY, String(id));
-  } catch {
-    // private mode: just not remembered
-  }
-}
 
 export function StatusBadge({ status }: { status: SalesImportStatus }) {
   const { t } = useTranslation();
@@ -46,6 +26,15 @@ function Warning({ w }: { w: SalesWarning }) {
   const { t } = useTranslation();
   return <li>{t(`sales.warnings.${w.code}`, { ...w, defaultValue: w.code })}</li>;
 }
+
+/** A corrected quantity: the place is needed when a product is used at both the bar and the kitchen. */
+interface CorrectedLine {
+  product_id: number;
+  location_id: number | null;
+  qty_base: string;
+}
+
+const itemKey = (i: UsageItem) => `${i.product_id}-${i.location_id ?? "none"}`;
 
 /** A product's usage as typed in the draft report: quantity in the base unit, price per product unit (display currency). */
 interface UsageEdit {
@@ -87,6 +76,7 @@ function UsageRow({ item, draft, editable, edit, onEdit }: {
         <div className="font-medium">
           {item.product_name} {!item.is_active && <Badge tone="red">{t("common.inactive")}</Badge>}
         </div>
+        <div className="text-xs text-zinc-500">{item.location_name ?? t("sales.noPlace", { kind: t(`sites.kinds.${item.location_kind ?? "bar"}`) })}</div>
         {covered && (
           <div className="mt-1">
             <Badge tone="amber">
@@ -196,7 +186,7 @@ function UnmappedBlock({ lines, report }: { lines: PosLine[]; report: SalesImpor
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<PosLine | null>(null);
   const mark = useMutation({
-    mutationFn: () => api(`/pos-items/not-kitchen`, { method: "POST", body: { ids: [...picked] } }),
+    mutationFn: () => api(`/pos-items/station`, { method: "POST", body: { ids: [...picked], station: "skip" } }),
     onSuccess: () => {
       setPicked(new Set());
       void qc.invalidateQueries({ queryKey: ["sales-import", report.id] });
@@ -209,7 +199,9 @@ function UnmappedBlock({ lines, report }: { lines: PosLine[]; report: SalesImpor
     <Card className="mb-4 border-amber-300 bg-amber-50 p-4">
       <h2 className="font-semibold text-amber-900">{t("sales.unmappedTitle", { count: lines.length })}</h2>
       <p className="mt-1 text-sm text-amber-900">{admin ? t("sales.unmappedExplainAdmin") : t("sales.unmappedExplainStaff")}</p>
-      <div className="mt-3 overflow-x-auto">
+      {/* many bar items without a norm yet (reply 154): folded, so the report stays readable */}
+      <details className="mt-3 overflow-x-auto" open={lines.length <= 10}>
+        <summary className="cursor-pointer text-sm font-medium text-amber-900">{t("sales.unmappedList", { count: lines.length })}</summary>
         <table className="w-full min-w-[28rem] text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr>
@@ -268,11 +260,11 @@ function UnmappedBlock({ lines, report }: { lines: PosLine[]; report: SalesImpor
             ))}
           </tbody>
         </table>
-      </div>
+      </details>
       {admin && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={picked.size === 0 || mark.isPending} onClick={() => mark.mutate()}>
-            {t("sales.markNotKitchen", { count: picked.size })}
+            {t("sales.markSkip", { count: picked.size })}
           </Button>
           {mark.error && <span className="text-sm text-red-700">{errorMessage(mark.error, t)}</span>}
         </div>
@@ -316,7 +308,7 @@ function VoidDialog({ report, onClose }: { report: SalesImport; onClose: () => v
 
 /** Save corrections of a written-off report: its write-off is reversed and the corrected one posted. */
 function CorrectPanel({ report, lines, valid, onDone, onCancel }: {
-  report: SalesImport; lines: { product_id: number; qty_base: string }[]; valid: boolean; onDone: () => void; onCancel: () => void;
+  report: SalesImport; lines: CorrectedLine[]; valid: boolean; onDone: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -343,9 +335,7 @@ function CorrectPanel({ report, lines, valid, onDone, onCancel }: {
   );
 }
 
-function PostPanel({ report, locationId, lines, valid }: {
-  report: SalesImport; locationId: number | null; lines: { product_id: number; qty_base: string }[]; valid: boolean;
-}) {
+function PostPanel({ report, lines, valid }: { report: SalesImport; lines: CorrectedLine[]; valid: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -353,13 +343,13 @@ function PostPanel({ report, locationId, lines, valid }: {
   const [ack, setAck] = useState(false);
   const done = (r: SalesImport) => {
     void qc.invalidateQueries();
-    qc.setQueryData(["sales-import", report.id, locationId], r);
+    qc.setQueryData(["sales-import", report.id], r);
   };
   const post = useMutation({
     mutationFn: () =>
       api<SalesImport>(`/sales-imports/${report.id}/post`, {
         method: "POST",
-        body: { document_id: docId, location_id: locationId, acknowledge_unmapped: ack, lines },
+        body: { document_id: docId, acknowledge_unmapped: ack, lines },
       }),
     onSuccess: done,
   });
@@ -382,16 +372,21 @@ function PostPanel({ report, locationId, lines, valid }: {
         </label>
       )}
       {skipped > 0 && <p className="text-sm text-amber-800">{t("sales.skipExplain", { count: skipped })}</p>}
+      {report.missing_places.length > 0 && (
+        <Alert>{t("sales.missingPlaces", { kinds: report.missing_places.map((k) => t(`sites.kinds.${k}`)).join(", "), site: report.site_name })}</Alert>
+      )}
       {post.error && <Alert>{errorMessage(post.error, t)}</Alert>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={post.isPending || !locationId || blocked || !valid || report.items.length === 0} onClick={() => post.mutate()}>
+        <Button
+          disabled={post.isPending || report.missing_places.length > 0 || blocked || !valid || report.items.length === 0}
+          onClick={() => post.mutate()}
+        >
           {t("sales.writeOff")}
         </Button>
         <Button variant="secondary" disabled={discard.isPending} onClick={() => discard.mutate()}>
           {t("sales.discard")}
         </Button>
       </div>
-      {!locationId && <p className="text-xs text-zinc-500">{t("sales.pickLocation")}</p>}
     </div>
   );
 }
@@ -401,19 +396,16 @@ export function SalesReportPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
   const dt = useDateTime();
-  const locations = useActiveLocations().data ?? [];
-  const [locationId, setLocationId] = useState<number | null>(rememberedLocation);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const [voiding, setVoiding] = useState(false);
   const [editMode, setEditMode] = useState(false); // editing a written-off report (admin)
   const [editing, setEditing] = useState<PosLine | null>(null);
-  const [edits, setEdits] = useState<Record<number, UsageEdit>>({});
+  const [edits, setEdits] = useState<Record<string, UsageEdit>>({}); // by place: `${product_id}-${location_id}`
   const cur = useCurrency();
   const offers = useRecipeOffers();
-  const loc = locationId !== null && locations.some((l) => l.id === locationId) ? locationId : null;
   const q = useQuery({
-    queryKey: ["sales-import", id, loc],
-    queryFn: () => api<SalesImport>(`/sales-imports/${id}${loc ? `?location_id=${loc}` : ""}`),
+    queryKey: ["sales-import", id],
+    queryFn: () => api<SalesImport>(`/sales-imports/${id}`),
     placeholderData: (prev) => prev,
   });
   const r = q.data;
@@ -422,11 +414,11 @@ export function SalesReportPage() {
   const draft = r.status === "draft";
   const editable = (draft && can("post_write_off")) || (editMode && r.status === "posted");
   // recalculated at once from what is typed (owner, 2026-11-25)
-  const allValid = r.items.every((i) => rowValues(i, edits[i.product_id], cur).valid);
-  const lines = r.items
-    .filter((i) => edits[i.product_id] && (i.covered_inventory_id === null || !draft))
+  const allValid = r.items.every((i) => rowValues(i, edits[itemKey(i)], cur).valid);
+  const lines: CorrectedLine[] = r.items
+    .filter((i) => edits[itemKey(i)] && (i.covered_inventory_id === null || !draft))
     // quantities only (owner, reply 68): no prices are sent
-    .map((i) => ({ product_id: i.product_id, qty_base: edits[i.product_id].qty.trim() }));
+    .map((i) => ({ product_id: i.product_id, location_id: i.location_id, qty_base: edits[itemKey(i)].qty.trim() }));
 
   return (
     <div>
@@ -437,7 +429,11 @@ export function SalesReportPage() {
         <h1 className="text-xl font-semibold">{t("sales.reportTitle", { date: r.sales_date })}</h1>
         <StatusBadge status={r.status} />
       </div>
-      <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-5">
+      <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-6">
+        <div>
+          <dt className="text-xs text-zinc-500">{t("sales.site")}</dt>
+          <dd className="font-medium">{r.site_name}</dd>
+        </div>
         <div>
           <dt className="text-xs text-zinc-500">{t("sales.file")}</dt>
           <dd className="break-all">{r.file_name || "—"}</dd>
@@ -477,14 +473,14 @@ export function SalesReportPage() {
 
       {r.status === "posted" && r.write_off_id && (
         <Card className="mb-4 flex flex-wrap items-center gap-3 p-4 text-sm">
-          <span>{t("sales.postedAt", { location: r.location_name ?? "" })}</span>
+          <span>{t("sales.postedAt", { location: r.location_name ?? r.site_name })}</span>
           <Button variant="secondary" onClick={() => setOpenDoc(r.write_off_id)}>
             {t("sales.openDocument")}
           </Button>
         </Card>
       )}
       {r.status === "covered" && (
-        <Card className="mb-4 p-4 text-sm">{t("sales.coveredBy", { id: String(r.covered_inventory_id ?? ""), location: r.location_name ?? "" })}</Card>
+        <Card className="mb-4 p-4 text-sm">{t("sales.coveredBy", { id: String(r.covered_inventory_id ?? ""), location: r.location_name ?? r.site_name })}</Card>
       )}
       {r.status === "voided" && <Card className="mb-4 p-4 text-sm text-zinc-600">{t("sales.voidedNote")}</Card>}
 
@@ -493,20 +489,7 @@ export function SalesReportPage() {
       <Card className="mb-4 p-4">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 className="font-semibold">{t("sales.usageTitle")}</h2>
-          {draft && can("post_write_off") && (
-            <div className="w-full sm:w-64">
-              <Field label={t("sales.fromLocation")}>
-                <LocationSelect
-                  locations={locations}
-                  value={loc}
-                  onChange={(v) => {
-                    setLocationId(v);
-                    remember(v);
-                  }}
-                />
-              </Field>
-            </div>
-          )}
+          <p className="text-xs text-zinc-500">{t("sales.splitHint", { site: r.site_name })}</p>
         </div>
         {r.items.length === 0 ? (
           <p className="text-sm text-zinc-500">{t("sales.noUsage")}</p>
@@ -523,12 +506,12 @@ export function SalesReportPage() {
               <tbody>
                 {r.items.map((i) => (
                   <UsageRow
-                    key={i.product_id}
+                    key={itemKey(i)}
                     item={i}
                     draft={draft}
                     editable={editable}
-                    edit={edits[i.product_id]}
-                    onEdit={(e) => setEdits((x) => ({ ...x, [i.product_id]: e }))}
+                    edit={edits[itemKey(i)]}
+                    onEdit={(e) => setEdits((x) => ({ ...x, [itemKey(i)]: e }))}
                   />
                 ))}
               </tbody>
@@ -538,7 +521,7 @@ export function SalesReportPage() {
         {draft && can("post_write_off") && (
           <div className="mt-4 border-t border-zinc-100 pt-4">
             {editable && <p className="mb-3 text-xs text-zinc-500">{t("sales.editHint")}</p>}
-            <PostPanel report={r} locationId={loc} lines={lines} valid={allValid} />
+            <PostPanel report={r} lines={lines} valid={allValid} />
           </div>
         )}
         {editable && !draft && (
@@ -569,11 +552,11 @@ export function SalesReportPage() {
         )}
       </Card>
 
-      {r.not_kitchen.length > 0 && (
+      {r.skipped.length > 0 && (
         <details className="mb-4 rounded-xl border border-zinc-200 bg-white p-4 text-sm">
-          <summary className="cursor-pointer font-medium">{t("sales.notKitchenTitle", { count: r.not_kitchen.length })}</summary>
+          <summary className="cursor-pointer font-medium">{t("sales.skippedTitle", { count: r.skipped.length })}</summary>
           <ul className="mt-2 grid gap-1 sm:grid-cols-2">
-            {r.not_kitchen.map((l) => (
+            {r.skipped.map((l) => (
               <li key={l.code} className="flex justify-between gap-2">
                 <span>
                   {l.name} <span className="text-xs text-zinc-500">{l.code}</span>{" "}
@@ -596,7 +579,7 @@ export function SalesReportPage() {
       {openDoc && <DocumentView id={openDoc} onClose={() => setOpenDoc(null)} />}
       {voiding && <VoidDialog report={r} onClose={() => setVoiding(false)} />}
       {editing && editing.pos_item_id !== null && (
-        <NormDialog item={{ id: editing.pos_item_id, code: editing.code, name: editing.name, not_kitchen: true, components: [] }} onClose={() => setEditing(null)} />
+        <NormDialog item={{ id: editing.pos_item_id, code: editing.code, name: editing.name, station: "skip", components: [] }} onClose={() => setEditing(null)} />
       )}
     </div>
   );

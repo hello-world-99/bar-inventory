@@ -3,7 +3,7 @@
     python -m app.cli seed-example
 
 A receipt marked "Example data" stocks the kitchen, the POS day (app/examples/pos_day.xlsx) is uploaded for the
-previous business day, drinks are marked "not kitchen", and the usage is written off. Everything goes through
+previous business day of the first site, drinks are marked "skip", and the usage is written off. Everything goes through
 the same services as the UI, so the journal, the report and the dashboard show a real, consistent picture.
 Not a migration: it is meant for a fresh install and refuses to run twice.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Location, PosItem, PosItemComponent, Product, Role, SalesImport, StockDocument, User
+from app.models import Location, LocationKind, PosItem, PosItemComponent, PosStation, Product, Role, SalesImport, Site, StockDocument, User
 from app.schemas_docs import ReceiptIn, ReceiptLineIn
 from app.schemas_sales import PostIn
 from app.services import posting, sales
@@ -45,9 +45,12 @@ def seed_example(db: Session) -> str:
     if admin is None:
         raise SystemExit("No active administrator: create one first")
 
-    kitchen = db.scalar(select(Location).where(func.lower(Location.name) == "kitchen", Location.is_active))
+    kitchen = db.scalar(select(Location).where(Location.kind == LocationKind.kitchen, Location.is_active).order_by(Location.site_id))
     if kitchen is None:
-        kitchen = Location(name="Kitchen", description="Example data", is_active=True)
+        site = Site(name="HQ", is_active=True)
+        db.add(site)
+        db.flush()
+        kitchen = Location(name="HQ Kitchen", description="Example data", is_active=True, site_id=site.id, kind=LocationKind.kitchen)
         db.add(kitchen)
         db.flush()
 
@@ -73,14 +76,14 @@ def seed_example(db: Session) -> str:
         p.min_stock_base = Decimal(minimum) * p.unit_size
     posting.post_receipt(db, admin, receipt, posting.request_hash("receipt", receipt))
 
-    imp = sales.upload(db, admin, uuid.uuid4(), day, "pos_day.xlsx (example)", EXAMPLE_FILE.read_bytes())
+    imp = sales.upload(db, admin, uuid.uuid4(), day, kitchen.site_id, "pos_day.xlsx (example)", EXAMPLE_FILE.read_bytes())
     # Every item without a norm in this day is a drink: hide them from "no norm" so the example reads cleanly.
     codes = [line.pos_code for line in imp.lines]
     has_norm = select(PosItemComponent.pos_item_id).where(PosItemComponent.pos_item_id == PosItem.id).exists()
-    db.execute(update(PosItem).where(PosItem.code.in_(codes), ~has_norm).values(not_kitchen=True))
+    db.execute(update(PosItem).where(PosItem.code.in_(codes), ~has_norm).values(station=PosStation.skip))
     db.flush()
 
-    done = sales.post(db, admin, imp.id, PostIn(document_id=uuid.uuid4(), location_id=kitchen.id))
+    done = sales.post(db, admin, imp.id, PostIn(document_id=uuid.uuid4()))
     db.commit()
     n = db.scalar(select(func.count()).select_from(SalesImport))
     return f"Example data added: delivery to '{kitchen.name}', POS day {day.isoformat()} written off ({done.status.value}); {n} report(s)."

@@ -8,7 +8,7 @@ import { Alert, Badge, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
-import type { AreaUsage, CategoryArea, Dashboard, DocSummary, DocType } from "@/lib/types";
+import type { Dashboard, DocSummary, DocType, PlaceUsage } from "@/lib/types";
 import { DocumentView } from "./documents/DocumentView";
 import { statusTone } from "./inventory/InventoryListPage";
 
@@ -25,8 +25,9 @@ function useShortDate() {
 
 /**
  * Requirements 2.1: positions, current stock by location, low stock, recent activity (every document type), counts.
- * Compact layout: one strip of tiles, then four dense lists, one line per row: 2x2 on PCs, side by side from 1536 px
- * (narrower, four columns would leave no room for product names next to "1 btl + 350 ml / min 2 btl").
+ * Compact layout: one strip of tiles, then dense lists, one line per row; below them one block per site with a card
+ * for its bar and its kitchen (owner, reply 148: each place separately, grouped by site). Two sites side by side
+ * from 1536 px (narrower, four columns would leave no room for product names next to "1 btl + 350 ml / min 2 btl").
  */
 export function DashboardPage() {
   const { t } = useTranslation();
@@ -126,10 +127,6 @@ export function DashboardPage() {
               )}
             </Section>
 
-            {(["kitchen", "bar"] as CategoryArea[]).map((area) => (
-              <AreaCard key={area} area={area} data={d.usage[area]} usageDays={d.usage_days} forecastDays={d.forecast_days} />
-            ))}
-
             <Section title={t("dashboard.recentCounts")} link={{ to: "/inventory", label: t("dashboard.openAll") }}>
               {d.recent_inventories.length === 0 ? (
                 <Empty>{t("inventory.empty")}</Empty>
@@ -161,6 +158,21 @@ export function DashboardPage() {
               <DocList docs={d.recent_activity} onOpen={setOpenDoc} />
             </Section>
           </div>
+
+          {d.sites.length > 0 && (
+            <div className="grid gap-3 2xl:grid-cols-2">
+              {d.sites.map((site) => (
+                <section key={site.site_id} aria-label={site.name}>
+                  <h2 className="mb-1.5 text-sm font-semibold text-zinc-800">{site.name}</h2>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {site.places.map((place) => (
+                      <PlaceCard key={place.location_id} data={place} usageDays={d.usage_days} forecastDays={d.forecast_days} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {openDoc && <DocumentView id={openDoc} onClose={() => setOpenDoc(null)} />}
@@ -168,12 +180,12 @@ export function DashboardPage() {
   );
 }
 
-/** Kitchen or bar (category area): fact against ideal usage, then what runs out first (owner's items 6 and 7, reply 141). */
-function AreaCard({ area, data, usageDays, forecastDays }: { area: CategoryArea; data: AreaUsage; usageDays: number; forecastDays: number }) {
+/** The bar or the kitchen of a site: fact against ideal usage, then what runs out first there (items 6 and 7, replies 141-153). */
+function PlaceCard({ data, usageDays, forecastDays }: { data: PlaceUsage; usageDays: number; forecastDays: number }) {
   const { t } = useTranslation();
   const qty = useQty();
   return (
-    <Section title={t(`products.areas.${area}`)} link={{ to: "/products", label: t("dashboard.openProducts") }}>
+    <Section title={t(`sites.kinds.${data.kind}`)} link={{ to: "/stock", label: t("dashboard.openStock") }}>
       <SubHead title={t("dashboard.usage", { days: usageDays })} right={t("dashboard.factIdeal")} hint={t("dashboard.factIdealHint")} />
       {data.top.length === 0 ? (
         <Empty>{t("dashboard.noUsage")}</Empty>

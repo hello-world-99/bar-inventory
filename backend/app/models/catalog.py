@@ -29,11 +29,11 @@ class BaseUnit(str, enum.Enum):
     pcs = "pcs"
 
 
-class CategoryArea(str, enum.Enum):
-    """Which part of the venue a category belongs to: usage on the dashboard is split by it (owner, reply 138)."""
+class LocationKind(str, enum.Enum):
+    """A place of a site (owner, replies 146-149): each site has one active bar and one active kitchen."""
 
-    kitchen = "kitchen"
     bar = "bar"
+    kitchen = "kitchen"
 
 
 class Category(Base):
@@ -43,8 +43,17 @@ class Category(Base):
     # i18n key for seeded categories (alcohol, soft_drinks, ...); NULL for user-defined ones.
     code: Mapped[str | None] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(64))
-    # NULL: neither kitchen nor bar (supplies, other), left out of the per-area usage
-    area: Mapped[CategoryArea | None] = mapped_column(Enum(CategoryArea, name="category_area"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Site(Base):
+    """A venue (HQ, C2) with its own bar and kitchen; created by an admin only (owner, reply 147)."""
+
+    __tablename__ = "sites"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -56,6 +65,9 @@ class Location(Base):
     name: Mapped[str] = mapped_column(String(64))
     description: Mapped[str] = mapped_column(String(255), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # both set (a bar or the kitchen of a site) or both NULL (a place outside the sites)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sites.id"))
+    kind: Mapped[LocationKind | None] = mapped_column(Enum(LocationKind, name="location_kind"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

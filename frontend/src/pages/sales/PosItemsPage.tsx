@@ -36,6 +36,7 @@ export function PosItemsPage() {
     () => [
       { id: "name", header: t("sales.posItem"), accessorKey: "name" },
       { id: "code", header: t("sales.code"), accessorKey: "code" },
+      { id: "station", header: t("sales.station"), accessorFn: (i) => t(`sales.stations.${i.station}`) },
       {
         id: "norm",
         header: t("sales.norm"),
@@ -46,7 +47,7 @@ export function PosItemsPage() {
           if (!i.components.length)
             return (
               <span className="flex flex-wrap gap-1">
-                {i.not_kitchen ? <Badge>{t("sales.notKitchen")}</Badge> : <Badge tone="amber">{t("sales.noNorm")}</Badge>}
+                {i.station === "skip" ? <Badge>{t("sales.stations.skip")}</Badge> : <Badge tone="amber">{t("sales.noNorm")}</Badge>}
                 <RecipeHint offer={offers.get(i.id)} />
               </span>
             );

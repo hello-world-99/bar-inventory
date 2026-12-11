@@ -5,11 +5,11 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/Modal";
 import { ProductPicker, useActiveProducts } from "@/components/pickers";
-import { Alert, Badge, Button, Input, Select } from "@/components/ui";
+import { Alert, Badge, Button, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
-import type { Measure, NormLine, PosItem, Premix, Product, RecipeOffer } from "@/lib/types";
+import type { Measure, NormLine, PosItem, PosStation, Premix, Product, RecipeOffer } from "@/lib/types";
 import { baseQtyUnit, baseUnitInfo, inputUnits, plain, type Unit, type UnitInfo } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 
@@ -78,7 +78,11 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
   const products = useActiveProducts().data ?? [];
   const measures = useMeasures().data ?? [];
   const premixes = usePremixes().data ?? [];
-  const [notKitchen, setNotKitchen] = useState(item.not_kitchen ?? false);
+  // a report knows only id/code/name: the station comes from the POS items list then
+  const known = useQuery({ queryKey: ["pos-items"], queryFn: () => api<PosItem[]>("/pos-items"), enabled: item.station === undefined });
+  const [picked, setStation] = useState<PosStation | null>(item.station ?? null);
+  const station: PosStation = picked ?? known.data?.find((x) => x.id === item.id)?.station ?? "kitchen";
+  const skip = station === "skip";
   const [rows, setRows] = useState<Row[]>(() =>
     item.lines?.length
       ? item.lines.map(rowFromLine)
@@ -89,8 +93,8 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
       api<PosItem>(`/pos-items/${item.id}`, {
         method: "PUT",
         body: {
-          not_kitchen: notKitchen,
-          lines: notKitchen
+          station,
+          lines: skip
             ? []
             : rows
                 .filter((r) => (r.product_id || r.premix_id) && r.qty)
@@ -114,13 +118,13 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
   const offer = useRecipeOffers().get(item.id);
   const applyOffer = (o: RecipeOffer) => {
     setRows(o.lines.map(rowFromLine));
-    setNotKitchen(false);
+    if (skip) setStation("bar"); // recipes are drinks
   };
   const presets = PRESETS.filter((p) => p.parts.every((x) => products.some((pr) => pr.sku === x.sku)));
   const applyPreset = (key: string) => {
     const preset = PRESETS.find((p) => p.key === key)!;
     setRows(preset.parts.map((x) => ({ key: uuidv4(), kind: "product", product_id: products.find((p) => p.sku === x.sku)!.id, premix_id: null, qty: x.qty, unit: x.unit })));
-    setNotKitchen(false);
+    if (skip) setStation("kitchen"); // the presets are kitchen dishes
   };
   const patch = (i: number, p: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const submit = (e: FormEvent) => {
@@ -152,11 +156,16 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
             </Button>
           </div>
         )}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" className="h-4 w-4" checked={notKitchen} onChange={(e) => setNotKitchen(e.target.checked)} />
-          {t("sales.notKitchenLabel")}
-        </label>
-        {!notKitchen && (
+        <Field label={t("sales.station")} hint={t("sales.stationHint")}>
+          <Select value={station} onChange={(e) => setStation(e.target.value as PosStation)}>
+            {(["bar", "kitchen", "skip"] as PosStation[]).map((s) => (
+              <option key={s} value={s}>
+                {t(`sales.stations.${s}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {!skip && (
           <div className="space-y-2">
             {rows.map((r, i) => {
               const p = r.kind === "product" ? (products.find((x) => x.id === r.product_id) ?? null) : null;

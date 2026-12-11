@@ -22,8 +22,8 @@ def recipes_file(tmp_path, monkeypatch):
     return path
 
 
-def pos_item(db, code, name, not_kitchen=False) -> int:
-    i = db.scalar(text("INSERT INTO pos_items (code, name, not_kitchen) VALUES (:c, :n, :k) RETURNING id"), {"c": code, "n": name, "k": not_kitchen})
+def pos_item(db, code, name, station="kitchen") -> int:
+    i = db.scalar(text("INSERT INTO pos_items (code, name, station) VALUES (:c, :n, :k) RETURNING id"), {"c": code, "n": name, "k": station})
     db.commit()
     return i
 
@@ -37,7 +37,7 @@ def as_lines(offer):
     """The body the norm dialog sends when "Use the recipe" is clicked."""
     def unit(x):
         return None if x["measure_id"] else ("ml" if x["premix_id"] else "wedge" if x["unit"] == "wedge" else x["base_unit"])
-    return {"not_kitchen": False, "lines": [{"product_id": x["product_id"], "premix_id": x["premix_id"], "qty": x["amount"],
+    return {"station": "bar", "lines": [{"product_id": x["product_id"], "premix_id": x["premix_id"], "qty": x["amount"],
                                              "measure_id": x["measure_id"], "qty_unit": unit(x)} for x in offer["lines"]]}
 
 
@@ -94,7 +94,7 @@ def test_seed_creates_only_complete_products_once(db, recipes_file):
 def test_a_complete_recipe_is_offered_by_name_and_saved_as_the_norm(client, db, admin_h, staff_h, recipes_file):
     seeded(db)
     assert db.scalar(select(Product).where(Product.sku == "BAR-LIME")).unit.value == "wedge"
-    mule = pos_item(db, "002001", "Vodka Mule (glass)", not_kitchen=True)  # marked "no norm" before the recipes came
+    mule = pos_item(db, "002001", "Vodka Mule (glass)", station="skip")  # marked "no norm" before the recipes came
     pos_item(db, "002002", "Screwdriver")  # the lowball has no amount yet: not offered
     pos_item(db, "002003", "Jagerbomb")  # no recipe
     normed = pos_item(db, "002004", "vodka mule")  # already has a norm: not offered
@@ -113,7 +113,7 @@ def test_a_complete_recipe_is_offered_by_name_and_saved_as_the_norm(client, db, 
 
     r = client.put(f"{P}/pos-items/{mule}", json=as_lines(offer), headers=admin_h)
     assert r.status_code == 200, r.text
-    assert r.json()["not_kitchen"] is False
+    assert r.json()["station"] == "bar"
     stored = db.scalars(select(PosItemComponent.qty_base).where(PosItemComponent.pos_item_id == mule)).all()
     assert sorted(stored) == [Decimal(1), Decimal(45), Decimal(120)]
     assert client.get(f"{P}/pos-items/recipes", headers=staff_h).json() == []  # has a norm now
@@ -176,8 +176,8 @@ def test_the_owner_recipes_match_the_cocktails_already_sold():
 def test_offers_never_write(client, db, admin_h, recipes_file):
     """Listing offers never writes: an offer is applied only by saving the norm."""
     seeded(db)
-    mule = pos_item(db, "002001", "Vodka Mule", not_kitchen=True)
+    mule = pos_item(db, "002001", "Vodka Mule", station="skip")
     client.get(f"{P}/pos-items/recipes", headers=admin_h)
     db.expire_all()
     item = db.get(PosItem, mule)
-    assert item.not_kitchen is True and item.components == [] and item.lines == []
+    assert item.station == "skip" and item.components == [] and item.lines == []

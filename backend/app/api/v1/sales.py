@@ -23,9 +23,11 @@ from app.models import (
     Location,
     PosItem,
     PosItemComponent,
+    PosStation,
     Product,
     SalesImport,
     SalesImportStatus,
+    Site,
     StockBalance,
     Unit,
     User,
@@ -33,7 +35,6 @@ from app.models import (
 from app.schemas_sales import (
     ComponentOut,
     CorrectIn,
-    NotKitchenIn,
     PendingDays,
     PosItemIn,
     PosItemOut,
@@ -46,6 +47,7 @@ from app.schemas_sales import (
     SalesImportList,
     SalesImportOut,
     SalesImportSummary,
+    StationIn,
     UsageItem,
     UsagePart,
     VoidIn,
@@ -85,8 +87,9 @@ def _name(u: type[User]):
 def _summaries(db: Session, *where, limit: int = 200) -> list[SalesImportSummary]:
     up, cl = aliased(User), aliased(User)
     rows = db.execute(
-        select(SalesImport, _name(up), _name(cl), Location.name)
+        select(SalesImport, _name(up), _name(cl), Location.name, Site.name)
         .join(up, up.id == SalesImport.uploaded_by)
+        .join(Site, Site.id == SalesImport.site_id)
         .outerjoin(cl, cl.id == SalesImport.closed_by)
         .outerjoin(Location, Location.id == SalesImport.location_id)
         .where(*where)
@@ -96,11 +99,12 @@ def _summaries(db: Session, *where, limit: int = 200) -> list[SalesImportSummary
     return [
         SalesImportSummary(
             id=i.id, sales_date=i.sales_date, status=i.status, file_name=i.file_name, total_qty=i.total_qty,
-            total_revenue=i.total_revenue, location_id=i.location_id, location_name=loc, write_off_id=i.write_off_id,
+            total_revenue=i.total_revenue, site_id=i.site_id, site_name=site, location_id=i.location_id, location_name=loc,
+            write_off_id=i.write_off_id,
             uploaded_by_name=up_name, uploaded_at=i.uploaded_at, closed_by_name=cl_name, closed_at=i.closed_at,
             warning_count=len(i.warnings or []), prepared_by=i.prepared_by,
         )
-        for i, up_name, cl_name, loc in rows
+        for i, up_name, cl_name, loc, site in rows
     ]
 
 
@@ -108,54 +112,62 @@ def _line(line, items: dict[str, int]) -> PosLineOut:
     return PosLineOut(pos_item_id=items.get(line.pos_code), code=line.pos_code, name=line.pos_name, qty=line.qty, revenue=line.revenue)
 
 
-def _report(db: Session, imp: SalesImport, location_id: int | None = None) -> SalesImportOut:
+def _report(db: Session, imp: SalesImport) -> SalesImportOut:
     db.refresh(imp)
     usage = sales.compute_usage(db, imp)
-    by_product: dict[int, list[UsagePart]] = {}
-    frozen_cover = {p.product_id: (p.covered_inventory_id, p.covered_at) for p in usage.parts if p.covered_inventory_id}
+    by_pair: dict[sales.Pair, list[sales.Part]] = {}
     for p in usage.parts:
-        by_product.setdefault(p.product_id, []).append(
-            UsagePart(pos_code=p.pos_code, pos_name=p.pos_name, sold_qty=p.sold_qty, per_unit_base=p.per_unit_base, qty_base=p.qty_base)
-        )
-    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(by_product)))}
-    loc = location_id if imp.status == SalesImportStatus.draft else None
-    balances = {}
+        by_pair.setdefault((p.product_id, p.location_id), []).append(p)
+    pids = {pid for pid, _ in by_pair}
+    locs = {loc for _, loc in by_pair if loc is not None}
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(pids)))}
+    places = {loc.id: loc for loc in db.scalars(select(Location).where(Location.id.in_(locs)))}
+    draft = imp.status == SalesImportStatus.draft
+    balances: dict[sales.Pair, Decimal] = {}
     totals: dict[int, Decimal] = {}
-    covered: dict[int, tuple[int, datetime]] = {}
-    if loc is not None:  # preview of what posting at this location would do
-        covered = sales.covered_pairs(db, sales.day_start(db, imp.sales_date), loc, by_product)
-        balances = dict(db.execute(
-            select(StockBalance.product_id, StockBalance.qty_base).where(StockBalance.location_id == loc, StockBalance.product_id.in_(by_product))
-        ).all())
+    covered: dict[sales.Pair, tuple[int, datetime]] = {}
+    if draft:  # preview of what posting would do at the site's bar and kitchen
+        known = [k for k in by_pair if k[1] is not None]
+        covered = sales.covered_at_places(db, sales.day_start(db, imp.sales_date), known)
+        balances = {(pid, loc): q for pid, loc, q in db.execute(
+            select(StockBalance.product_id, StockBalance.location_id, StockBalance.qty_base)
+            .where(StockBalance.product_id.in_(pids), StockBalance.location_id.in_(locs))
+        )}
         totals = dict(db.execute(
-            select(StockBalance.product_id, func.sum(StockBalance.qty_base)).where(StockBalance.product_id.in_(by_product))
+            select(StockBalance.product_id, func.sum(StockBalance.qty_base)).where(StockBalance.product_id.in_(pids))
             .group_by(StockBalance.product_id)
         ).all())
     written = sales._written_off(db, imp) if imp.status == SalesImportStatus.posted else {}
     items = []
-    for pid, parts in by_product.items():
+    for (pid, loc), parts in by_pair.items():
         p = products[pid]
         qty = sum((x.qty_base for x in parts), Decimal(0))
         if qty <= 0:
             continue
-        frozen_cost = next((x.unit_cost_base for x in usage.parts if x.product_id == pid and x.unit_cost_base is not None), None)
+        frozen_cost = next((x.unit_cost_base for x in parts if x.unit_cost_base is not None), None)
         cost = frozen_cost if frozen_cost is not None else current_cost(p)
+        cover = next(((x.covered_inventory_id, x.covered_at) for x in parts if x.covered_inventory_id), None) or covered.get((pid, loc)) or (None, None)
+        place = places.get(loc)
         items.append(UsageItem(
-            product_id=p.id, product_name=p.name, product_sku=p.sku, unit=p.unit, base_unit=p.base_unit, unit_size=p.unit_size,
+            product_id=p.id, location_id=loc, location_name=place.name if place else None, location_kind=place.kind if place else None,
+            product_name=p.name, product_sku=p.sku, unit=p.unit, base_unit=p.base_unit, unit_size=p.unit_size,
             is_active=p.is_active, qty_base=qty, unit_cost_base=cost, amount=qty * cost,
-            balance_base=balances.get(pid, Decimal(0)) if loc is not None else None, parts=parts, min_stock_base=p.min_stock_base,
-            total_base=totals.get(pid, Decimal(0)) if loc is not None else None,
-            covered_inventory_id=(frozen_cover.get(pid) or covered.get(pid) or (None, None))[0],
-            covered_at=(frozen_cover.get(pid) or covered.get(pid) or (None, None))[1],
-            written_off_base=written.get(pid, Decimal(0)) if imp.status == SalesImportStatus.posted else None,
+            balance_base=balances.get((pid, loc), Decimal(0)) if draft and loc is not None else None,
+            parts=[UsagePart(pos_code=x.pos_code, pos_name=x.pos_name, sold_qty=x.sold_qty, per_unit_base=x.per_unit_base, qty_base=x.qty_base)
+                   for x in parts],
+            min_stock_base=p.min_stock_base,
+            total_base=totals.get(pid, Decimal(0)) if draft else None,
+            covered_inventory_id=cover[0], covered_at=cover[1],
+            written_off_base=written.get((pid, loc), Decimal(0)) if imp.status == SalesImportStatus.posted else None,
         ))
-    items.sort(key=lambda x: x.product_name.lower())
+    items.sort(key=lambda x: (x.location_kind.value if x.location_kind else "", x.product_name.lower()))
     codes = dict(db.execute(select(PosItem.code, PosItem.id).where(PosItem.code.in_([line.pos_code for line in imp.lines]))).all())
     summary = _summaries(db, SalesImport.id == imp.id)[0]
     return SalesImportOut(
         **summary.model_dump(), file_sha256=imp.file_sha256, covered_inventory_id=imp.covered_inventory_id,
         warnings=imp.warnings or [], items=items,
-        unmapped=[_line(x, codes) for x in usage.unmapped], not_kitchen=[_line(x, codes) for x in usage.not_kitchen],
+        unmapped=[_line(x, codes) for x in usage.unmapped], skipped=[_line(x, codes) for x in usage.skipped],
+        missing_places=usage.missing_places() if draft else [],
         line_count=len(imp.lines),
     )
 
@@ -195,12 +207,13 @@ def upload_import(
     data: Annotated[bytes, Depends(xlsx_body)],
     id: Annotated[uuid.UUID, Query()],  # noqa: A002
     sales_date: Annotated[date, Query()],
+    site_id: Annotated[int, Query()],  # "which bar the report is from" (owner, reply 147)
     file_name: Annotated[str, Query(max_length=255)] = "",
     prepared_by: Annotated[str, Query(max_length=100)] = "",
 ) -> SalesImportOut:
     existed = db.get(SalesImport, id) is not None
     try:
-        imp = _run(db, lambda: sales.upload(db, user, id, sales_date, file_name.strip(), data, prepared_by))
+        imp = _run(db, lambda: sales.upload(db, user, id, sales_date, site_id, file_name.strip(), data, prepared_by))
     except IntegrityError as e:  # a concurrent upload won the race for the day, the content or the id
         db.rollback()
         name = constraint_name(e)
@@ -225,11 +238,11 @@ def get_pending_days(_: Viewer, db: DbSession, location_id: int) -> PendingDays:
 
 
 @router.get("/sales-imports/{import_id}", response_model=SalesImportOut)
-def get_import(import_id: uuid.UUID, _: Viewer, db: DbSession, location_id: int | None = None) -> SalesImportOut:
+def get_import(import_id: uuid.UUID, _: Viewer, db: DbSession) -> SalesImportOut:
     imp = db.get(SalesImport, import_id)
     if imp is None:
         raise HTTPException(404, "Sales import not found")
-    return _report(db, imp, location_id)
+    return _report(db, imp)
 
 
 @router.post("/sales-imports/{import_id}/post", response_model=SalesImportOut)
@@ -291,7 +304,7 @@ def _item_out(db: Session, item: PosItem) -> PosItemOut:
     missing = {c.product_id for c in item.components} - refs.products.keys()
     refs.products |= {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(missing)))}
     return PosItemOut(
-        id=item.id, code=item.code, name=item.name, not_kitchen=item.not_kitchen, updated_at=item.updated_at,
+        id=item.id, code=item.code, name=item.name, station=item.station, updated_at=item.updated_at,
         components=[_component(refs.products[c.product_id], c.qty_base) for c in item.components],
         lines=_lines_out(lines, refs),
     )
@@ -303,7 +316,7 @@ def _items_query():
 
 @router.get("/pos-items", response_model=list[PosItemOut])
 def list_pos_items(_: Viewer, db: DbSession) -> list[PosItemOut]:
-    items = db.scalars(_items_query().order_by(PosItem.not_kitchen, func.lower(PosItem.name)))
+    items = db.scalars(_items_query().order_by(PosItem.station == PosStation.skip, func.lower(PosItem.name)))
     return [_item_out(db, i) for i in items]
 
 
@@ -334,16 +347,15 @@ def recipe_offers(_: Viewer, db: DbSession) -> list[RecipeOffer]:
     return out
 
 
-@router.post("/pos-items/not-kitchen", response_model=list[PosItemOut])
-def mark_not_kitchen(body: NotKitchenIn, _: Manager, db: DbSession) -> list[PosItemOut]:
-    """Bulk "not kitchen" for the first import, where every drink shows up without a norm. Items that have a norm
-    are left alone."""
+@router.post("/pos-items/station", response_model=list[PosItemOut])
+def set_station(body: StationIn, _: Manager, db: DbSession) -> list[PosItemOut]:
+    """Bulk bar / kitchen / skip, e.g. for the items of the first import that show up without a norm. "Skip" is
+    not applied to items that have a norm."""
     def apply() -> None:
-        db.execute(
-            update(PosItem)
-            .where(PosItem.id.in_(body.ids), ~select(PosItemComponent.pos_item_id).where(PosItemComponent.pos_item_id == PosItem.id).exists())
-            .values(not_kitchen=True, updated_at=func.now())
-        )
+        q = update(PosItem).where(PosItem.id.in_(body.ids))
+        if body.station == PosStation.skip:
+            q = q.where(~select(PosItemComponent.pos_item_id).where(PosItemComponent.pos_item_id == PosItem.id).exists())
+        db.execute(q.values(station=body.station, updated_at=func.now()))
 
     _run(db, apply)
     items = db.scalars(select(PosItem).where(PosItem.id.in_(body.ids)).options(selectinload(PosItem.components)).order_by(PosItem.id)
@@ -389,13 +401,14 @@ def update_pos_item(item_id: int, body: PosItemIn, _: Manager, db: DbSession) ->
         if item is None:
             raise HTTPException(404, "POS item not found")
         lines = _norm_lines(db, body)
-        if body.not_kitchen and lines:
-            raise error(422, "An item marked 'no norm' cannot have a norm", "not_kitchen_with_norm")
+        station = body.station or item.station
+        if station == PosStation.skip and lines:
+            raise error(422, "An item marked 'skip' cannot have a norm", "skip_with_norm")
         ids = [x.product_id for x in lines if x.product_id is not None]
         if len(set(ids)) != len(ids):
             raise error(422, "Each product can appear only once in a norm", "duplicate_product")
         norms.save_lines(db, item, lines)
-        item.not_kitchen = body.not_kitchen
+        item.station = station
         db.flush()
         return item
 

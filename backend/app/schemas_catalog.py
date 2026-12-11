@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.catalog import BaseUnit, CategoryArea, Unit
+from app.models.catalog import BaseUnit, LocationKind, Unit
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -26,18 +26,15 @@ class CategoryOut(ORM):
     id: int
     code: str | None
     name: str
-    area: CategoryArea | None  # kitchen / bar / neither: splits usage on the dashboard
     is_active: bool
 
 
 class CategoryCreate(BaseModel):
     name: Name
-    area: CategoryArea | None = None
 
 
 class CategoryUpdate(BaseModel):
     name: Name | None = None
-    area: CategoryArea | None = None  # sent as null: neither kitchen nor bar
     is_active: bool | None = None
 
 
@@ -54,6 +51,9 @@ class LocationOut(ORM):
     name: str
     description: str
     is_active: bool
+    site_id: int | None
+    site_name: str | None = None
+    kind: LocationKind | None  # the bar or the kitchen of the site; None: a place outside the sites
     product_count: int = 0  # products with a non-zero balance here
     has_active_inventory: bool = False
 
@@ -61,6 +61,32 @@ class LocationOut(ORM):
 class LocationCreate(BaseModel):
     name: Name
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
+    site_id: int | None = None  # with kind: a new bar or kitchen of the site (the old one inactive)
+    kind: LocationKind | None = None
+
+
+# ----------------------------------------------------------------------- sites
+class SitePlace(ORM):
+    id: int
+    name: str
+    kind: LocationKind
+    is_active: bool
+
+
+class SiteOut(ORM):
+    id: int
+    name: str
+    is_active: bool
+    places: list[SitePlace] = []  # its bar and kitchen, inactive ones included
+
+
+class SiteCreate(BaseModel):
+    name: Name  # the site gets "<name> Bar" and "<name> Kitchen"
+
+
+class SiteUpdate(BaseModel):
+    name: Name | None = None
+    is_active: bool | None = None
 
 
 class LocationUpdate(BaseModel):

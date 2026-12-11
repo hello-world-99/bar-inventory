@@ -17,14 +17,22 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
 
+class PosStation(str, enum.Enum):
+    """Where a sold POS item is written off (owner, reply 148: a report is split by the item's type)."""
+
+    kitchen = "kitchen"
+    bar = "bar"
+    skip = "skip"  # never written off: service, deposits
+
+
 class PosItem(Base):
     __tablename__ = "pos_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(128))  # as last seen in a POS report
-    # Drinks and other items that never consume kitchen stock: hidden from the "no norm" list.
-    not_kitchen: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the bar or the kitchen of the report's site; skip: hidden from the "no norm" list
+    station: Mapped[PosStation] = mapped_column(Enum(PosStation, name="pos_station"), default=PosStation.kitchen)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     components: Mapped[list["PosItemComponent"]] = relationship(
@@ -66,7 +74,8 @@ class SalesImport(Base):
     total_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     total_revenue: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
     warnings: Mapped[list] = mapped_column(JSONB, default=list)
-    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))  # set when posted or covered
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"))  # "which bar the report is from", chosen at upload
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))  # days written off before the sites (0013)
     write_off_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stock_documents.id"), unique=True)
     covered_inventory_id: Mapped[int | None] = mapped_column(ForeignKey("inventories.id"))  # first covering inventory
     post_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
@@ -105,6 +114,7 @@ class SalesImportUsage(Base):
     pos_name: Mapped[str] = mapped_column(String(128))
     sold_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))  # the bar or the kitchen it was written off at
     per_unit_base: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     qty_base: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     # Not written off: this completed inventory counted the product after the sales (reply 39, P2).

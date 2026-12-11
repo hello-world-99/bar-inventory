@@ -76,15 +76,23 @@ def rexport(data: bytes, created: str) -> bytes:
 def kitchen(engine, client, admin_h):
     with engine.begin() as conn:
         kitchen_seed.seed(conn)
-        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
-    loc = client.post(f"{P}/locations", json={"name": "Kitchen"}, headers=admin_h).json()["id"]
+    s = site(client, admin_h)
     with engine.connect() as conn:
         skus = dict(conn.execute(text("SELECT sku, id FROM products WHERE sku LIKE 'KIT-%'")).all())
-    return {"loc": loc, **skus}
+    return {"loc": s["kitchen"], "bar": s["bar"], "site": s["id"], **skus}
 
 
-def upload(client, h, data=DAY_FILE, day=None, import_id=None, name="day.xlsx"):
-    params = {"id": str(import_id or uuid.uuid4()), "sales_date": (day or yesterday(client, h)).isoformat(), "file_name": name}
+def site(client, admin_h, name="HQ") -> dict:
+    """A site with its bar and kitchen: {"id", "bar", "kitchen"}."""
+    r = client.post(f"{P}/sites", json={"name": name}, headers=admin_h)
+    assert r.status_code == 201, r.text
+    return {"id": r.json()["id"], **{p["kind"]: p["id"] for p in r.json()["places"]}}
+
+
+def upload(client, h, data=DAY_FILE, day=None, import_id=None, name="day.xlsx", site_id=None):
+    site_id = site_id or client.get(f"{P}/sites", headers=h).json()[0]["id"]  # the first site unless told
+    params = {"id": str(import_id or uuid.uuid4()), "sales_date": (day or yesterday(client, h)).isoformat(), "file_name": name,
+              "site_id": site_id}
     return client.post(f"{P}/sales-imports", params=params, content=data, headers=h | {"Content-Type": XLSX})
 
 
@@ -92,8 +100,9 @@ def yesterday(client, h) -> date:
     return date.fromisoformat(client.get(f"{P}/sales-imports", headers=h).json()["default_sales_date"])
 
 
-def post(client, h, imp, loc, **kw):
-    body = {"document_id": str(uuid.uuid4()), "location_id": loc} | kw
+def post(client, h, imp, loc=None, **kw):
+    """loc is not sent any more: the report's site decides (kept so the calls read as before)."""
+    body = {"document_id": str(uuid.uuid4())} | kw
     return client.post(f"{P}/sales-imports/{imp['id']}/post", json=body, headers=h)
 
 
@@ -197,7 +206,7 @@ def test_upload_report_matches_reference(client, admin_h, kitchen):
     assert {(p["pos_code"], Decimal(p["sold_qty"]), Decimal(p["qty_base"])) for p in fries["parts"]} == {
         ("001783", 3, 1050), ("001542", 1, 175), ("001779", 4, 800)}
     # every drink has no norm yet: listed, nothing hidden
-    assert len(rep["unmapped"]) == 48 and rep["not_kitchen"] == []
+    assert len(rep["unmapped"]) == 48 and rep["skipped"] == []
     assert any(w["code"] == "file_date_far" for w in rep["warnings"])  # file made 2026-11-08
 
 
@@ -212,13 +221,13 @@ def test_upload_by_staff_and_raw_body_limits(client, staff_h, kitchen):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "future_date"
 
 
-def test_not_kitchen_and_norm_editing(client, admin_h, staff_h, manager_h, kitchen):
+def test_skip_and_norm_editing(client, admin_h, staff_h, manager_h, kitchen):
     rep = upload(client, admin_h).json()
     drinks = [x["pos_item_id"] for x in rep["unmapped"] if x["code"] != "001877"]
-    assert client.post(f"{P}/pos-items/not-kitchen", json={"ids": drinks}, headers=staff_h).status_code == 403
-    assert client.post(f"{P}/pos-items/not-kitchen", json={"ids": drinks}, headers=admin_h).status_code == 200
+    assert client.post(f"{P}/pos-items/station", json={"ids": drinks, "station": "skip"}, headers=staff_h).status_code == 403
+    assert client.post(f"{P}/pos-items/station", json={"ids": drinks, "station": "skip"}, headers=admin_h).status_code == 200
     rep = client.get(f"{P}/sales-imports/{rep['id']}", headers=admin_h).json()
-    assert [x["code"] for x in rep["unmapped"]] == ["001877"] and len(rep["not_kitchen"]) == 47
+    assert [x["code"] for x in rep["unmapped"]] == ["001877"] and len(rep["skipped"]) == 47
 
     jager = next(x["pos_item_id"] for x in rep["unmapped"])
     burger = {"components": [{"product_id": kitchen["KIT-FRIES"], "qty": "175", "qty_unit": "g"},
@@ -231,8 +240,8 @@ def test_not_kitchen_and_norm_editing(client, admin_h, staff_h, manager_h, kitch
     rep = client.get(f"{P}/sales-imports/{rep['id']}", headers=admin_h).json()
     assert by_sku(rep)["KIT-FRIES"] == 2025 + 23 * 175 and by_sku(rep)["KIT-BURGER-BUN"] == 23
     # validation
-    bad = client.put(f"{P}/pos-items/{jager}", json={"not_kitchen": True, **burger}, headers=admin_h)
-    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "not_kitchen_with_norm"
+    bad = client.put(f"{P}/pos-items/{jager}", json={"station": "skip", **burger}, headers=admin_h)
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "skip_with_norm"
     bad = client.put(f"{P}/pos-items/{jager}", json={"components": [{"product_id": kitchen["KIT-FISH"], "qty": "1", "qty_unit": "g"}]}, headers=admin_h)
     assert bad.status_code == 422 and bad.json()["detail"]["code"] == "bad_unit"
 
@@ -438,7 +447,6 @@ def test_seed_skips_norms_for_products_in_other_units(engine, admin):
         conn.execute(text("INSERT INTO products (name, sku, category_id, unit, base_unit, unit_size) "
                           "VALUES ('Fries', 'KIT-FRIES', (SELECT id FROM categories LIMIT 1), 'pcs', 'pcs', 1)"))
         kitchen_seed.seed(conn)
-        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
         norms = dict(conn.execute(text("SELECT i.code, count(c.product_id) FROM pos_items i LEFT JOIN pos_item_components c ON c.pos_item_id = i.id GROUP BY i.code")).all())
     assert norms["001783"] == 0 and norms["001779"] == 0  # fries kept in pieces: no norm rather than 350 pieces
     assert norms["001782"] == 1 and norms["001981"] == 2
@@ -485,13 +493,12 @@ def test_example_data_runs_the_real_flow_once(engine, db, admin, client, admin_h
 
     with engine.begin() as conn:
         kitchen_seed.seed(conn)
-        conn.execute(text("UPDATE categories SET area = 'kitchen' WHERE code = 'kitchen' AND area IS NULL"))  # as migration 0012
     msg = seed_example(db)
     assert "written off (posted)" in msg
     imports = client.get(f"{P}/sales-imports", headers=admin_h).json()["items"]
     assert len(imports) == 1 and imports[0]["status"] == "posted"
     rep = client.get(f"{P}/sales-imports/{imports[0]['id']}", headers=admin_h).json()
-    assert by_sku(rep) == REFERENCE and rep["unmapped"] == [] and len(rep["not_kitchen"]) == 48
+    assert by_sku(rep) == REFERENCE and rep["unmapped"] == [] and len(rep["skipped"]) == 48
     low = {r["product_sku"] for r in client.get(f"{P}/stock", headers=admin_h).json() if r["is_low_stock"]}
     assert low == {"KIT-WINGS", "KIT-FISH", "KIT-PHILLY-BUN"}  # stocked short on purpose: shown red
     assert "already there" in seed_example(db)

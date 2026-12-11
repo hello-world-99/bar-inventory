@@ -13,7 +13,7 @@ from sqlalchemy import text
 from tests.conftest import BACKEND_DIR, TEST_DB_URL
 from tests.test_concurrency import _parallel
 from tests.test_inventory import count, start
-from tests.test_sales import HEADER, make_xlsx, upload, yesterday
+from tests.test_sales import HEADER, make_xlsx, site, upload, yesterday
 
 P = "/api/v1"
 
@@ -30,7 +30,7 @@ def bar(client, admin_h):
         return r.json()["id"]
 
     w = {
-        "loc": client.post(f"{P}/locations", json={"name": "Bar"}, headers=admin_h).json()["id"],
+        "loc": site(client, admin_h)["bar"],
         "vodka": prod("Vodka", "bottle", 700),
         "rum": prod("Rum", "bottle", 700),
         "tequila": prod("Tequila", "bottle", 700),
@@ -53,7 +53,7 @@ def set_mix(client, h, w, weights):
 
 
 def amf_lines(w):
-    return {"lines": [{"premix_id": w["mix"], "qty": "2", "measure_id": w["m"]["oz"]},
+    return {"station": "bar", "lines": [{"premix_id": w["mix"], "qty": "2", "measure_id": w["m"]["oz"]},
                       {"product_id": w["coke"], "qty": "1", "measure_id": w["m"]["cinder_glass"]},
                       {"product_id": w["lime"], "qty": "1", "qty_unit": "wedge"}]}
 

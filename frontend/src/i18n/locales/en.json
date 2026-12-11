@@ -87,13 +87,13 @@
     "more_one": "and {{count}} more",
     "more_other": "and {{count}} more",
     "recentActivity": "Recent activity",
-    "usage": "Usage, last {{days}} days",
+    "usage": "Usage, last {{days}} closed days",
     "factIdeal": "fact / ideal",
     "factIdealHint": "Fact: everything that left the stock (POS days, manual write-offs, count shortages). Ideal: POS reports by the norms. Fact above ideal (amber) = losses.",
     "loss": "+{{qty}} over",
     "noUsage": "No usage in these days.",
     "runningOut": "Runs out (average of {{days}} closed days)",
-    "runningOutHint": "Stock divided by the average daily fact usage over whole past business days (today is not counted), rounded down to whole days. Listed: low stock, or less than {{days}} days left.",
+    "runningOutHint": "Stock of this place divided by its average daily fact usage over whole past business days (today is not counted), rounded down to whole days. The other site's stock is not counted. Listed: low here, or less than {{days}} days left.",
     "daysLeft": "{{days}} d",
     "nothingRunsOut": "Nothing runs out within {{days}} days.",
     "countsInProgress": "Counts in progress",
@@ -183,14 +183,6 @@
     "locationMins": "Minimum at each location ({{unit}})",
     "locationMinsHint": "Optional. Flagged as low when stock at that location is at or below it, on top of the total minimum. Empty = don't track.",
     "minHere": "min {{qty}}",
-    "categories": "Categories",
-    "area": "Area",
-    "areaHint": "Usage on the dashboard is split into kitchen and bar by the category's area.",
-    "areas": {
-      "kitchen": "Kitchen",
-      "bar": "Bar",
-      "none": "Neither"
-    },
     "barcode": "Barcode (optional)",
     "fullWeight": "Full bottle weight, g (optional)",
     "emptyWeight": "Empty bottle weight, g (optional)",
@@ -402,7 +394,7 @@
       "total_mismatch": "The total row of the file says {{file_total}} items, the rows add up to {{sum}}. Check that the file is complete.",
       "file_date_far": "The file was created on {{created}}, far from the chosen day {{sales_date}}. Is the sales day right?"
     },
-    "postedAt": "Written off from {{location}}.",
+    "postedAt": "Written off at the bar and the kitchen of {{location}}.",
     "openDocument": "Open the write-off",
     "coveredBy": "Inventories at {{location}} counted all of this stock after these sales (first: #{{id}}), so nothing was written off. The report is kept for history.",
     "voidedNote": "This report was voided. Its day can be uploaded again.",
@@ -415,11 +407,7 @@
     "code": "Code",
     "sold": "Sold",
     "setNorm": "Set norm",
-    "markNotKitchen_one": "Mark {{count}} as no norm",
-    "markNotKitchen_other": "Mark {{count}} as no norm",
     "usageTitle": "Usage",
-    "fromLocation": "Write off from",
-    "pickLocation": "Choose the location to write off from.",
     "noUsage": "No sold item has a norm yet.",
     "product": "Product",
     "used": "Used",
@@ -433,18 +421,14 @@
     "voidExplainPosted": "The write-off is reversed (stock comes back) and the day can be uploaded again. Products an inventory counted after these sales keep their counted stock.",
     "voidExplain": "The report is set aside and the day can be uploaded again. Stock does not change.",
     "void": "Void",
-    "notKitchenTitle_one": "{{count}} item has no norm on purpose",
-    "notKitchenTitle_other": "{{count}} items have no norm on purpose",
     "normTitle": "Norm: {{name}} ({{code}})",
     "normExplain": "What one sold unit uses. Changes apply to reports not written off yet; written-off reports keep their numbers.",
-    "notKitchenLabel": "No norm (not written off)",
     "addComponent": "Add product",
     "preset": {
       "burger": "Burger: 175 g fries + 200 g meat + bun"
     },
     "posItemsExplain": "Every item ever seen in a POS report. New items appear here after the first upload.",
     "norm": "Norm (per sold unit)",
-    "notKitchen": "No norm (on purpose)",
     "noNorm": "No norm",
     "noPosItems": "No POS items yet: upload a POS report first.",
     "countedBy": "Not written off: counted by inventory #{{id}} on {{at}}",
@@ -472,7 +456,25 @@
     "kindPremix": "Premix",
     "qty": "Quantity",
     "unitOrMeasure": "Unit, glass or measure",
-    "normResult": "Written off per sold unit (saved norm):"
+    "normResult": "Written off per sold unit (saved norm):",
+    "site": "Site",
+    "siteHint": "Site: which bar the report is from; bar items are written off at its bar, kitchen items at its kitchen",
+    "splitHint": "Bar items are written off at the bar of {{site}}, kitchen items at its kitchen.",
+    "noPlace": "No active {{kind}} at the site",
+    "missingPlaces": "{{site}} has no active {{kinds}}: add one under Locations before writing off.",
+    "station": "Written off at",
+    "stationHint": "The bar or the kitchen of the report's site; Skip: never written off (service, deposits).",
+    "stations": {
+      "bar": "Bar",
+      "kitchen": "Kitchen",
+      "skip": "Skip"
+    },
+    "unmappedList_one": "Show {{count}} item",
+    "unmappedList_other": "Show {{count}} items",
+    "markSkip_one": "Mark {{count}} as Skip (never written off)",
+    "markSkip_other": "Mark {{count}} as Skip (never written off)",
+    "skippedTitle_one": "{{count}} item is never written off (Skip)",
+    "skippedTitle_other": "{{count}} items are never written off (Skip)"
   },
   "history": {
     "title": "Stock by day",
@@ -511,5 +513,19 @@
     "part": "Part",
     "addBottle": "Add bottle",
     "newPremix": "New premix"
+  },
+  "sites": {
+    "new": "New site",
+    "name": "Site name",
+    "nameHint": "It gets its own bar and kitchen, e.g. \"C2 Bar\" and \"C2 Kitchen\".",
+    "site": "Site",
+    "none": "None (outside the sites)",
+    "placeHint": "A site has one active bar and one active kitchen.",
+    "kind": "Place",
+    "kinds": {
+      "bar": "Bar",
+      "kitchen": "Kitchen"
+    },
+    "other": "Other places"
   }
 }

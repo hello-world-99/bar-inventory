@@ -29,11 +29,11 @@ from app.models import Role, User  # noqa: E402
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRESERVED_TABLES = {"alembic_version", "settings"}
-# Re-created after every test because TRUNCATE wipes the rows seeded by migration 0002 (areas: migration 0012).
+# Re-created after every test because TRUNCATE wipes the rows seeded by migration 0002.
 SEED_CATEGORIES_SQL = (
-    "INSERT INTO categories (code, name, area) VALUES "
-    "('alcohol','Alcohol','bar'),('soft_drinks','Soft drinks','bar'),('food_ingredients','Food & ingredients','kitchen'),"
-    "('supplies','Supplies',NULL),('other','Other',NULL)"
+    "INSERT INTO categories (code, name) VALUES "
+    "('alcohol','Alcohol'),('soft_drinks','Soft drinks'),('food_ingredients','Food & ingredients'),"
+    "('supplies','Supplies'),('other','Other')"
 )
 
 
@@ -57,6 +57,7 @@ def engine():
     command.upgrade(cfg, "head")
     # no server-side prepared statements: migration tests drop and re-create enum types (0011 measure_kind)
     eng = create_engine(TEST_DB_URL, connect_args={"prepare_threshold": None})
+    _wipe(eng)  # the first test starts as clean as the others (no rows seeded by migrations: kitchen, sites)
     yield eng
     eng.dispose()
 
@@ -64,6 +65,12 @@ def engine():
 @pytest.fixture(autouse=True)
 def clean_db(engine) -> Iterator[None]:
     yield
+    _wipe(engine)
+    login_limiter.clear()
+    user_login_limiter.clear()
+
+
+def _wipe(engine) -> None:
     with engine.begin() as conn:
         tables = [
             r[0]
@@ -75,8 +82,6 @@ def clean_db(engine) -> Iterator[None]:
         conn.execute(text("DELETE FROM settings; INSERT INTO settings (id) VALUES (1)"))
         conn.execute(text(SEED_CATEGORIES_SQL))
         bar_seed.seed(conn)  # glasses, measures, long tea mix (0011)
-    login_limiter.clear()
-    user_login_limiter.clear()
 
 
 @pytest.fixture

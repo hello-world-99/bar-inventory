@@ -1,7 +1,7 @@
 from app.models.bar import Measure, MeasureKind, NormLine, Premix, PremixPart
-from app.models.catalog import BaseUnit, Category, CategoryArea, Location, Product, ProductLocationMin, Unit
+from app.models.catalog import BaseUnit, Category, Location, LocationKind, Product, ProductLocationMin, Site, Unit
 from app.models.inventory import Inventory, InventoryLine, InventoryStatus
-from app.models.sales import PosItem, PosItemComponent, SalesImport, SalesImportLine, SalesImportStatus, SalesImportUsage
+from app.models.sales import PosItem, PosStation, PosItemComponent, SalesImport, SalesImportLine, SalesImportStatus, SalesImportUsage
 from app.models.setting import AppSettings
 from app.models.stock import (
     DocStatus,
@@ -18,18 +18,19 @@ __all__ = [
     "AppSettings",
     "BaseUnit",
     "Category",
-    "CategoryArea",
     "DocStatus",
     "DocType",
     "Inventory",
     "InventoryLine",
     "InventoryStatus",
     "Location",
+    "LocationKind",
     "Measure",
     "MeasureKind",
     "NormLine",
     "PosItem",
     "PosItemComponent",
+    "PosStation",
     "Premix",
     "PremixPart",
     "Product",
@@ -39,6 +40,7 @@ __all__ = [
     "SalesImportLine",
     "SalesImportStatus",
     "SalesImportUsage",
+    "Site",
     "StockBalance",
     "StockDocument",
     "StockDocumentLine",

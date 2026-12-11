@@ -13,7 +13,7 @@ from app.api.deps import DbSession, require
 from app.api.v1.documents import list_documents
 from app.api.v1.inventories import InventoryOut, list_inventories
 from app.core.permissions import Perm
-from app.models import Category, CategoryArea, Inventory, InventoryStatus, Location, Product, ProductLocationMin, StockBalance, Unit, User
+from app.models import Inventory, InventoryStatus, Location, LocationKind, Product, ProductLocationMin, Site, StockBalance, Unit, User
 from app.schemas_docs import DocSummary
 from app.services import usage as usage_service
 
@@ -57,7 +57,8 @@ class UsageItem(BaseModel):
 
 
 class RunOutItem(BaseModel):
-    """How long the stock lasts at the average fact usage over FORECAST_DAYS; days_left None = no usage."""
+    """How long the stock of the place lasts at its average fact usage over FORECAST_DAYS closed days;
+    days_left None = no usage. Stock elsewhere (the other site) is not counted: it comes only by transfers."""
 
     product_id: int
     name: str
@@ -68,12 +69,24 @@ class RunOutItem(BaseModel):
     total_qty_base: Decimal
     daily_base: Decimal
     days_left: int | None  # whole days, rounded down (owner, reply 145)
-    is_low: bool
+    is_low: bool  # at or below the product's minimum at this place
+    min_stock_base: Decimal | None  # the minimum at this place, if any
 
 
-class AreaUsage(BaseModel):
+class PlaceUsage(BaseModel):
+    """One bar or kitchen (owner, reply 148: each place separately, grouped by site)."""
+
+    location_id: int
+    name: str
+    kind: LocationKind
     top: list[UsageItem]
-    running_out: list[RunOutItem]  # low (any minimum) or lasting less than USAGE_DAYS, soonest first
+    running_out: list[RunOutItem]  # low here or lasting less than USAGE_DAYS, soonest first
+
+
+class SiteUsage(BaseModel):
+    site_id: int
+    name: str
+    places: list[PlaceUsage]  # bar, then kitchen
 
 
 class LocationValue(BaseModel):
@@ -82,6 +95,9 @@ class LocationValue(BaseModel):
     value: Decimal
     product_count: int
     is_active: bool  # a deactivated location still holding stock is listed, so the parts add up to stock_value
+    site_id: int | None
+    site_name: str | None
+    kind: LocationKind | None
 
 
 class Dashboard(BaseModel):
@@ -97,7 +113,7 @@ class Dashboard(BaseModel):
     low_at_location: list[LowAtLocationItem]  # against per-location minimums, worst first
     usage_days: int
     forecast_days: int
-    usage: dict[CategoryArea, AreaUsage]  # kitchen and bar separately, by the category's area (items 6, 7)
+    sites: list[SiteUsage]  # usage and forecast per bar and kitchen, grouped by site (replies 146-149)
     counts_in_progress: int  # inventories not yet completed or cancelled (owner's item 3, reply 135)
     recent_activity: list[DocSummary]  # latest documents of every type, replaces separate deliveries/write-offs (item 8)
     recent_inventories: list[InventoryOut]
@@ -140,15 +156,14 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
     negative = db.scalar(select(func.count()).select_from(StockBalance).where(StockBalance.qty_base < 0)) or 0
     nonzero = func.count().filter(StockBalance.qty_base != 0)
     by_loc = db.execute(
-        select(Location.id, Location.name, func.coalesce(func.sum(value), 0), nonzero, Location.is_active)
-        .join(StockBalance, StockBalance.location_id == Location.id)
-        .join(Product, Product.id == StockBalance.product_id)
-        .group_by(Location.id, Location.name, Location.is_active)
+        select(Location.id, Location.name, func.coalesce(func.sum(value), 0), nonzero, Location.is_active, Location.site_id, Site.name, Location.kind)
+        .outerjoin(StockBalance, StockBalance.location_id == Location.id)
+        .outerjoin(Product, Product.id == StockBalance.product_id)
+        .outerjoin(Site, Site.id == Location.site_id)
+        .group_by(Location.id, Location.name, Location.is_active, Location.site_id, Site.name, Location.kind)
         .having(or_(Location.is_active, nonzero > 0))
-        .order_by(Location.is_active.desc(), func.lower(Location.name))
+        .order_by(Location.is_active.desc(), Location.site_id.nulls_last(), Location.kind, func.lower(Location.name))
     ).all()
-
-    usage = _area_usage(db, {p.id for p, _ in low_rows} | {r[0].id for r in low_loc_rows})
 
     return Dashboard(
         product_count=product_count,
@@ -157,7 +172,8 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         in_stock_count=in_stock,
         low_stock_count=len(low_rows),
         negative_count=negative,
-        by_location=[LocationValue(location_id=i, name=n, value=Decimal(v), product_count=c, is_active=a) for i, n, v, c, a in by_loc],
+        by_location=[LocationValue(location_id=i, name=n, value=Decimal(v), product_count=c, is_active=a, site_id=si, site_name=sn, kind=k)
+                     for i, n, v, c, a, si, sn, k in by_loc],
         low_stock=[
             LowStockItem(product_id=p.id, name=p.name, sku=p.sku, unit=p.unit, base_unit=p.base_unit.value, unit_size=p.unit_size,
                          total_qty_base=Decimal(t), min_stock_base=p.min_stock_base)
@@ -171,38 +187,47 @@ def dashboard(user: Annotated[User, Depends(require(Perm.view))], db: DbSession)
         ],
         usage_days=USAGE_DAYS,
         forecast_days=FORECAST_DAYS,
-        usage=usage,
+        sites=_site_usage(db),
         counts_in_progress=in_progress,
         recent_activity=list_documents(user, db, limit=8).items,
         recent_inventories=list_inventories(user, db, limit=5, exclude_cancelled=True),
     )
 
 
-def _area_usage(db, low_ids: set[int]) -> dict[CategoryArea, AreaUsage]:
-    week = usage_service.fact_and_ideal(db, USAGE_DAYS)
+def _site_usage(db) -> list[SiteUsage]:
+    week = usage_service.fact_and_ideal(db, USAGE_DAYS, closed=True)  # closed days too (owner, reply 153)
     longer = usage_service.fact_and_ideal(db, FORECAST_DAYS, closed=True)  # whole days only (reply 145)
-    totals = dict(db.execute(select(StockBalance.product_id, func.sum(StockBalance.qty_base)).group_by(StockBalance.product_id)).all())
+    stock = {(p, loc): Decimal(q) for p, loc, q in db.execute(select(StockBalance.product_id, StockBalance.location_id, StockBalance.qty_base))}
+    mins = {(m.product_id, m.location_id): m.min_stock_base for m in db.scalars(select(ProductLocationMin))}
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.is_active))}
     rows = db.execute(
-        select(Product, Category.area).join(Category, Category.id == Product.category_id).where(Product.is_active, Category.area.is_not(None))
+        select(Site, Location).join(Location, Location.site_id == Site.id)
+        .where(Site.is_active, Location.is_active).order_by(Site.id, Location.kind)
     ).all()
-    out = {a: AreaUsage(top=[], running_out=[]) for a in CategoryArea}
-    order: dict[int, Decimal | None] = {}  # exact days left: sorts 0.2 before 0.9 though both show "0 d"
-    for p, area in rows:
-        unit = {"product_id": p.id, "name": p.name, "sku": p.sku, "unit": p.unit, "base_unit": p.base_unit.value, "unit_size": p.unit_size}
-        fact, ideal = week.get(p.id, (Decimal(0), Decimal(0)))
-        if fact or ideal:
-            out[area].top.append(UsageItem(**unit, fact_base=fact, ideal_base=ideal))
-        stock = Decimal(totals.get(p.id) or 0)
-        daily = max(longer.get(p.id, (Decimal(0), Decimal(0)))[0], Decimal(0)) / FORECAST_DAYS
-        exact = max(stock, Decimal(0)) / daily if daily > 0 else None
-        low = p.id in low_ids
-        if low or (exact is not None and exact < USAGE_DAYS):  # same as floor(exact) < 7
-            out[area].running_out.append(RunOutItem(**unit, total_qty_base=stock, daily_base=daily.quantize(Decimal("0.001")),
-                                                    days_left=math.floor(exact) if exact is not None else None, is_low=low))
-            order[p.id] = exact
-    for a in out.values():
-        a.top.sort(key=lambda x: (-x.fact_base / x.unit_size, -x.ideal_base / x.unit_size, x.name.lower()))  # in bottles, kg, pcs: ml and pcs don't compare
-        a.top = a.top[:TOP]
-        a.running_out.sort(key=lambda x: (order[x.product_id] is None, order[x.product_id] or 0, x.name.lower()))
-        a.running_out = a.running_out[:TOP]
-    return out
+    sites: dict[int, SiteUsage] = {}
+    for site, loc in rows:
+        place = PlaceUsage(location_id=loc.id, name=loc.name, kind=loc.kind, top=[], running_out=[])
+        sites.setdefault(site.id, SiteUsage(site_id=site.id, name=site.name, places=[])).places.append(place)
+        order: dict[int, Decimal | None] = {}  # exact days left: sorts 0.2 before 0.9 though both show "0 d"
+        pids = {pid for pid, at in (*week, *longer, *mins) if at == loc.id and pid in products}
+        for pid in pids:
+            p = products[pid]
+            unit = {"product_id": p.id, "name": p.name, "sku": p.sku, "unit": p.unit, "base_unit": p.base_unit.value, "unit_size": p.unit_size}
+            fact, ideal = week.get((pid, loc.id), (Decimal(0), Decimal(0)))
+            if fact or ideal:
+                place.top.append(UsageItem(**unit, fact_base=fact, ideal_base=ideal))
+            here = stock.get((pid, loc.id), Decimal(0))
+            daily = max(longer.get((pid, loc.id), (Decimal(0), Decimal(0)))[0], Decimal(0)) / FORECAST_DAYS
+            exact = max(here, Decimal(0)) / daily if daily > 0 else None
+            minimum = mins.get((pid, loc.id))
+            low = minimum is not None and here <= minimum
+            if low or (exact is not None and exact < USAGE_DAYS):  # same as floor(exact) < 7
+                place.running_out.append(RunOutItem(**unit, total_qty_base=here, daily_base=daily.quantize(Decimal("0.001")),
+                                                    days_left=math.floor(exact) if exact is not None else None, is_low=low,
+                                                    min_stock_base=minimum))
+                order[pid] = exact
+        place.top.sort(key=lambda x: (-x.fact_base / x.unit_size, -x.ideal_base / x.unit_size, x.name.lower()))  # in bottles, kg, pcs
+        place.top = place.top[:TOP]
+        place.running_out.sort(key=lambda x: (order[x.product_id] is None, order[x.product_id] or 0, x.name.lower()))
+        place.running_out = place.running_out[:TOP]
+    return list(sites.values())
