@@ -15,7 +15,7 @@ import { uuidv4 } from "@/lib/uuid";
 import { errorMessage } from "@/lib/errors";
 import { useDateTime, useQty } from "@/lib/format";
 import type { Inventory, InventoryLine, PendingDays, Product } from "@/lib/types";
-import { CONTAINERS, inputUnits, plain, type Unit } from "@/lib/units";
+import { fromBase, plain } from "@/lib/units";
 import { DocumentView } from "../documents/DocumentView";
 import { statusTone } from "./InventoryListPage";
 
@@ -109,19 +109,19 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
   const { t } = useTranslation();
   const qty = useQty();
   const dt = useDateTime();
-  const inner = CONTAINERS[line.unit]; // bottles: full + open ml; packs: full + open g
+  // bottles: full + open ml; everything else one field in the product's own unit, decimals allowed — no grams field
+  // and no unit picker on the count (owner, reply 200: "align the inputs and remove the grams input")
+  const inner = line.unit === "bottle" ? ("ml" as const) : undefined;
   const [full, setFull] = useState("");
   const [open, setOpen] = useState("");
   const [value, setValue] = useState("");
-  const [unit, setUnit] = useState<Unit>(line.unit);
-  const units = inputUnits(line);
   const counted = line.counted_base !== null;
   const diff = line.diff_base !== null ? new Big(line.diff_base) : null;
   const canType = editable && line.product_active;
 
   // only what was typed is sent, once: an untouched or erased row sends nothing (reviewer, reply 195)
   function submit(): boolean {
-    const parts = rowParts(line.unit, inner, { full, open, value, unit });
+    const parts = rowParts(line.unit, inner, { full, open, value, unit: line.unit });
     if (!parts) return false;
     onSave(parts);
     setFull("");
@@ -139,14 +139,14 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
     if (!focusNextRow(e.currentTarget)) submit(); // moving on blurs this row, and leaving the row saves it (once)
   };
   // what is already counted shows in the field itself, greyed, until something new is typed over it
-  const shown = counted ? qty(line.counted_base!, line).main : "";
+  const shown = counted ? plain(fromBase(line.counted_base!, line.unit, line)) : "";
   const num = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(",", "."));
 
   return (
     <div
       data-row
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_minmax(11rem,auto)_9rem]",
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_11.5rem_9rem]",
         counted && "bg-emerald-50/40",
         !line.product_active && "opacity-60",
       )}
@@ -166,22 +166,21 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
               <Input
                 data-count-row={index}
                 inputMode="decimal"
-                className="w-20"
+                className="w-24 shrink-0"
                 enterKeyHint="next"
-                placeholder={t(line.unit === "pack" ? "inventory.fullPacksShort" : "inventory.fullBottlesShort")}
-                aria-label={t(line.unit === "pack" ? "inventory.fullPacks" : "inventory.fullBottles")}
+                placeholder={t("inventory.fullBottlesShort")}
+                aria-label={t("inventory.fullBottles")}
                 value={full}
                 onChange={num(setFull)}
                 onKeyDown={keys}
               />
-              <span className="text-zinc-400">+</span>
               <Input
                 data-open
                 inputMode="decimal"
                 enterKeyHint="next"
-                className="w-24"
-                placeholder={line.unit === "pack" ? "g" : "ml"}
-                aria-label={t(line.unit === "pack" ? "inventory.openG" : "inventory.openMl", { size: plain(new Big(line.unit_size)) })}
+                className="w-20 min-w-0"
+                placeholder="+ ml"
+                aria-label={t("inventory.openMl", { size: plain(new Big(line.unit_size)) })}
                 value={open}
                 onChange={num(setOpen)}
                 onKeyDown={keys}
@@ -189,18 +188,8 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
             </>
           ) : (
             <>
-              <Input data-count-row={index} inputMode="decimal" enterKeyHint="next" className="w-24" placeholder={shown} aria-label={t("inventory.counted")} value={value} onChange={num(setValue)} onKeyDown={keys} />
-              {units.length > 1 ? (
-                <Select className="w-20" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label={t("inventory.unit")}>
-                  {units.map((u) => (
-                    <option key={u} value={u}>
-                      {t(`units.short.${u}`)}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <span className="text-sm text-zinc-500">{t(`units.short.${line.unit}`)}</span>
-              )}
+              <Input data-count-row={index} inputMode="decimal" enterKeyHint="next" className="w-24 shrink-0" placeholder={shown} aria-label={t("inventory.counted")} value={value} onChange={num(setValue)} onKeyDown={keys} />
+              <span className="w-20 truncate text-sm text-zinc-500">{t(`units.short.${line.unit}`)}</span>
             </>
           ))}
       </div>
@@ -406,7 +395,7 @@ export function InventoryCountPage() {
 
       {editable && <p className="mb-2 text-xs text-zinc-500">{t("inventory.listHint")}</p>}
       <Card className="divide-y divide-zinc-100 p-0">
-        <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_minmax(11rem,auto)_9rem] gap-x-3 px-3 py-2 text-xs font-medium text-zinc-500 sm:grid">
+        <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_11.5rem_9rem] gap-x-3 px-3 py-2 text-xs font-medium text-zinc-500 sm:grid">
           <span>{t("daily.product")}</span>
           <span className="text-right">{inv.blind ? "" : t("inventory.expected")}</span>
           <span>{editable ? t("inventory.enter") : ""}</span>
