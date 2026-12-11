@@ -98,6 +98,7 @@ export function LocationsPage() {
   const [newSite, setNewSite] = useState(false);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [confirm, setConfirm] = useState<Location | null>(null);
+  const [removing, setRemoving] = useState<{ id: number; name: string } | null>(null);
   const locs = useQuery({
     queryKey: ["locations", showInactive ? "all" : "active"],
     queryFn: () => api<Location[]>(`/locations?active=${showInactive ? "all" : "active"}`),
@@ -107,6 +108,16 @@ export function LocationsPage() {
     onSuccess: () => {
       setConfirm(null);
       void qc.invalidateQueries({ queryKey: ["locations"] });
+    },
+  });
+
+  // only a site with nothing recorded at it is deleted, with its bar and kitchen (owner, reply 177)
+  const remove = useMutation({
+    mutationFn: (id: number) => api(`/sites/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setRemoving(null);
+      void qc.invalidateQueries({ queryKey: ["locations"] });
+      void qc.invalidateQueries({ queryKey: ["sites"] });
     },
   });
 
@@ -145,9 +156,20 @@ export function LocationsPage() {
               <span className="flex shrink-0 items-baseline gap-2 text-sm text-zinc-500">
                 {t("locations.productCount", { count: list.reduce((n, l) => n + l.product_count, 0) })}
                 {manage && siteName !== null && list[0].site_id !== null && (
-                  <Button variant="ghost" onClick={() => setRenaming({ id: list[0].site_id!, name: siteName })}>
-                    {t("common.edit")}
-                  </Button>
+                  <>
+                    <Button variant="ghost" onClick={() => setRenaming({ id: list[0].site_id!, name: siteName })}>
+                      {t("common.edit")}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        remove.reset();
+                        setRemoving({ id: list[0].site_id!, name: siteName });
+                      }}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </>
                 )}
               </span>
             </div>
@@ -199,6 +221,24 @@ export function LocationsPage() {
       {editing && (
         <Modal title={editing === "new" ? t("locations.new") : t("locations.edit")} onClose={() => setEditing(null)}>
           <LocationForm loc={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />
+        </Modal>
+      )}
+      {removing && (
+        <Modal title={t("sites.deleteTitle", { name: removing.name })} onClose={() => setRemoving(null)}>
+          <p className="text-sm text-zinc-700">{t("sites.deleteWarning", { name: removing.name })}</p>
+          {remove.error && (
+            <div className="mt-3">
+              <Alert>{errorMessage(remove.error, t)}</Alert>
+            </div>
+          )}
+          <div className="mt-5 flex gap-2">
+            <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate(removing.id)}>
+              {t("common.delete")}
+            </Button>
+            <Button variant="secondary" onClick={() => setRemoving(null)}>
+              {t("common.cancel")}
+            </Button>
+          </div>
         </Modal>
       )}
       {confirm && (

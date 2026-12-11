@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Select, and_, case, exists, func, or_, select
+from sqlalchemy import Select, and_, case, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,8 @@ from app.models import (
     LocationKind,
     Product,
     ProductLocationMin,
+    SalesImport,
+    SalesImportUsage,
     Site,
     StockBalance,
     StockDocumentLine,
@@ -215,6 +217,38 @@ def update_site(site_id: int, body: SiteUpdate, _: SiteAdmin, db: DbSession) -> 
         site.is_active = body.is_active
     _commit(db)
     return _site_out(db, [site])[0]
+
+
+def _site_in_use(db: Session, site_id: int, places: list[int]) -> str | None:
+    """What keeps a site from being deleted: anything recorded at it (its history stays readable)."""
+    checks = [
+        ("stock movements", exists().where(StockMovement.location_id.in_(places))),
+        ("documents", exists().where(or_(StockDocumentLine.location_from_id.in_(places), StockDocumentLine.location_to_id.in_(places)))),
+        ("counts", exists().where(Inventory.location_id.in_(places))),
+        ("POS days", exists().where(or_(SalesImport.site_id == site_id, SalesImport.location_id.in_(places)))),
+        ("POS days", exists().where(SalesImportUsage.location_id.in_(places))),
+        ("stock", exists().where(StockBalance.location_id.in_(places), StockBalance.qty_base != 0)),
+    ]
+    found = [name for name, cond in checks if db.scalar(select(cond))]
+    return ", ".join(dict.fromkeys(found)) or None
+
+
+@router.delete("/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_site(site_id: int, _: SiteAdmin, db: DbSession) -> None:
+    """Delete a site with its bar and kitchen (owner, reply 177) - only one with nothing recorded at it."""
+    site = db.get(Site, site_id, with_for_update=True)
+    if site is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
+    places = list(db.scalars(select(Location.id).where(Location.site_id == site_id)))
+    used = _site_in_use(db, site_id, places)
+    if used:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "site_in_use", "message": f"{site.name} has history ({used}); it cannot be deleted"})
+    if places:
+        db.execute(delete(ProductLocationMin).where(ProductLocationMin.location_id.in_(places)))
+        db.execute(delete(StockBalance).where(StockBalance.location_id.in_(places)))  # zero rows only, checked above
+        db.execute(delete(Location).where(Location.id.in_(places)))
+    db.delete(site)
+    _commit(db)
 
 
 # ======================================================================== products

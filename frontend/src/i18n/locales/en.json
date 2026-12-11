@@ -530,7 +530,9 @@
       "kitchen": "Kitchen"
     },
     "other": "Other places",
-    "edit": "Edit location"
+    "edit": "Edit location",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteWarning": "{{name}} will be deleted together with its bar and kitchen. Only a location with nothing recorded at it (no stock, documents, counts or POS days) can be deleted."
   },
   "site": {
     "view": "View",

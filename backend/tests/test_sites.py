@@ -234,3 +234,34 @@ def test_products_and_stock_of_a_site(client, admin_h, staff_h, kitchen):
 
     rows = {r["product_id"]: r for r in client.get(f"{P}/stock", params={"site_id": kitchen["site"]}, headers=staff_h).json()}
     assert rows[fish]["is_low_stock"] and not rows[wings]["is_low_stock"]  # the place minimum decides here
+
+
+def test_only_a_site_with_nothing_recorded_can_be_deleted(client, admin_h, manager_h, staff_h, kitchen):
+    """Delete a site with its bar and kitchen (owner, reply 177): admin only; a site with history stays."""
+    stock_up(client, admin_h, kitchen, {"KIT-FISH": 2})
+    fish = kitchen["KIT-FISH"]
+    c2 = site(client, admin_h, "C2")
+    c2_kitchen = c2["kitchen"]
+    # a place minimum alone is a setting, not history: it goes with the site
+    r = client.patch(f"{P}/products/{fish}", json={"location_mins": [{"location_id": kitchen["loc"], "min_stock_base": "3"},
+                                                                       {"location_id": c2_kitchen, "min_stock_base": "1"}]}, headers=admin_h)
+    assert r.status_code == 200, r.text
+
+    assert client.delete(f"{P}/sites/{c2['id']}", headers=manager_h).status_code == 403
+    assert client.delete(f"{P}/sites/{c2['id']}", headers=staff_h).status_code == 403
+    assert client.delete(f"{P}/sites/{c2['id']}", headers=admin_h).status_code == 204
+    assert client.delete(f"{P}/sites/{c2['id']}", headers=admin_h).status_code == 404
+    assert [s["name"] for s in client.get(f"{P}/sites", params={"active": "all"}, headers=staff_h).json()] == ["HQ"]
+    assert not [x for x in client.get(f"{P}/locations", params={"active": "all"}, headers=staff_h).json() if x["name"].startswith("C2")]
+    mins = client.get(f"{P}/products/{fish}", headers=staff_h).json()["location_mins"]
+    assert [m["location_id"] for m in mins] == [kitchen["loc"]]
+
+    r = client.delete(f"{P}/sites/{kitchen['site']}", headers=admin_h)  # HQ has a receipt and stock
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "site_in_use"
+    assert "documents" in r.json()["detail"]["message"]
+    assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ"]
+
+    c3 = site(client, admin_h, "C3")  # a POS day alone keeps a site too
+    assert upload(client, staff_h, site_id=c3["id"]).status_code in (200, 201)
+    r = client.delete(f"{P}/sites/{c3['id']}", headers=admin_h)
+    assert r.status_code == 409 and "POS days" in r.json()["detail"]["message"]
