@@ -5,6 +5,7 @@
     python -m app.cli seed-example              # example data: one POS day from the owner's Excel, written off
     python -m app.cli recipes check             # which bar recipes can be offered as norms, and what is missing
     python -m app.cli recipes seed              # create the bar products whose SKU and size are known
+    python -m app.cli recipes apply             # set the norm of POS items without one from their complete recipe
 """
 
 import getpass
@@ -65,7 +66,7 @@ def main(argv: list[str]) -> None:
 
         with get_sessionmaker()() as db:
             print(seed_example(db))
-    elif argv[:1] == ["recipes"] and argv[1:] in (["check"], ["seed"]):
+    elif argv[:1] == ["recipes"] and argv[1:] in (["check"], ["seed"], ["apply"]):
         recipes_command(argv[1])
     else:
         sys.exit(__doc__)
@@ -84,6 +85,12 @@ def recipes_command(cmd: str) -> None:
             db.commit()
             print(f"created {len(created)} product(s)" + "".join(f"\n  + {c}" for c in created))
             print(f"skipped {len(skipped)}" + "".join(f"\n  - {s}" for s in skipped))
+            return
+        if cmd == "apply":
+            done, waiting = recipes.apply_norms(db, lib)
+            db.commit()
+            print(f"norm set for {len(done)} POS item(s)" + "".join(f"\n  + {x}" for x in done))
+            print(f"waiting {len(waiting)}" + "".join(f"\n  - {x}" for x in waiting))
             return
         names = {recipes.normalize(n) for n in db.scalars(select(PosItem.name))}
         cat = recipes.Catalog(db, lib)

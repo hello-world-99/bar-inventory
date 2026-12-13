@@ -34,7 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import BaseUnit, Category, Measure, Premix, Product, Unit
+from app.models import BaseUnit, Category, LocationKind, Measure, PosItem, PosStation, Premix, Product, Unit
 from app.services import norms
 
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "data" / "recipes.local.json"
@@ -252,9 +252,38 @@ def seed_products(db: Session, lib: Library) -> tuple[list[str], list[str]]:
         if ing.category not in cats:
             skipped.append(f"{ing.name}: unknown category {ing.category}")
             continue
+        # recipe ingredients are bar products, limes and syrups too (place_kind, reply 238; by the category a food
+        # ingredient would land in the kitchen)
         db.add(Product(name=ing.name, sku=ing.sku, category_id=cats[ing.category], unit=Unit(ing.unit),
-                       base_unit=BaseUnit(ing.base_unit), unit_size=size))
+                       base_unit=BaseUnit(ing.base_unit), unit_size=size, place_kind=LocationKind.bar))
         existing.add(ing.sku.lower())
         created.append(f"{ing.name} ({ing.sku})")
     db.flush()
     return created, skipped
+
+
+# -------------------------------------------------------------------- apply
+def apply_norms(db: Session, lib: Library) -> tuple[list[str], list[str]]:
+    """Set the norm of every POS item that has none and whose name matches a complete recipe, exactly as "Use
+    recipe" in the norm dialog does, on the bar (reply 266). Items with a norm or marked skip are left alone.
+    Returns (set, waiting with the reason). The caller commits."""
+    norms.lock(db)
+    cat = Catalog(db, lib)
+    done, waiting = [], []
+    items = db.scalars(select(PosItem).where(PosItem.station != PosStation.skip).order_by(func.lower(PosItem.name)))
+    for item in items:
+        if item.components:
+            continue
+        drink = lib.match(item.name)
+        if drink is None:
+            continue
+        lines, _, missing = resolve(db, lib, drink, cat)
+        if missing:
+            waiting.append(f"{item.name} ({item.code}): " + "; ".join(missing))
+            continue
+        norms.save_lines(db, item, lines)
+        item.station = PosStation.bar
+        done.append(f"{item.name} ({item.code}) = {drink.name}")
+    db.flush()
+    return done, waiting
+

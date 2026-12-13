@@ -181,3 +181,24 @@ def test_offers_never_write(client, db, admin_h, recipes_file):
     db.expire_all()
     item = db.get(PosItem, mule)
     assert item.station == "skip" and item.components == [] and item.lines == []
+
+
+def test_apply_sets_complete_recipes_on_items_without_a_norm(db, recipes_file):
+    """`recipes apply` (reply 266): the bar is set up from the library in one go, as "Use recipe" would."""
+    seeded(db)
+    assert db.scalar(select(Product).where(Product.sku == "BAR-LIME")).place_kind.value == "bar"  # a food ingredient, kept at the bar
+    mule = pos_item(db, "002001", "Vodka Mule")  # kitchen by mistake: the recipe puts it on the bar
+    pos_item(db, "002002", "Screwdriver")  # the lowball has no amount: waits
+    pos_item(db, "002003", "Jagerbomb")  # no recipe: not listed
+    normed = pos_item(db, "002004", "vodka mule (old)")
+    db.execute(text("INSERT INTO pos_item_components (pos_item_id, product_id, qty_base) "
+                    "SELECT :i, id, 50 FROM products WHERE sku = 'BAR-VODKA'"), {"i": normed})
+    db.commit()
+    done, waiting = recipes.apply_norms(db, recipes.load())
+    db.commit()
+    assert done == ["Vodka Mule (002001) = Vodka Mule"]
+    assert len(waiting) == 1 and waiting[0].startswith("Screwdriver (002002): ") and "amount not entered" in waiting[0]
+    item = db.get(PosItem, mule)
+    db.refresh(item)
+    assert item.station.value == "bar" and sorted(c.qty_base for c in item.components) == [Decimal(1), Decimal(45), Decimal(120)]
+    assert recipes.apply_norms(db, recipes.load())[0] == []  # a norm is never overwritten
