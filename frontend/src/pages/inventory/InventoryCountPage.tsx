@@ -102,8 +102,8 @@ function focusNextRow(from: HTMLElement): boolean {
  * One product of the count as a row of a plain list with its input(s) (owner, reply 194: "all positions in a list,
  * I just type the numbers"). Enter or leaving the row saves; Enter also goes to the next row. Empty = not counted.
  */
-function CountRow({ line, index, editable, pending, problem, onSave, onClear }: {
-  line: InventoryLine; index: number; editable: boolean; pending?: PendingCount; problem?: string;
+function CountRow({ line, index, editable, noReport, pending, problem, onSave, onClear }: {
+  line: InventoryLine; index: number; editable: boolean; noReport?: boolean; pending?: PendingCount; problem?: string;
   onSave: (parts: Parts) => void; onClear: () => void;
 }) {
   const { t } = useTranslation();
@@ -158,7 +158,9 @@ function CountRow({ line, index, editable, pending, problem, onSave, onClear }: 
         <div className="truncate font-medium">{line.product_name}</div>
         <div className="truncate text-xs text-zinc-500">{line.product_sku}</div>
       </div>
-      <div className="hidden text-right text-sm text-zinc-500 sm:block">{line.expected_base !== null ? qty(line.expected_base, line).main : ""}</div>
+      <div className="hidden text-right text-sm text-zinc-500 sm:block">
+        {noReport ? <span className="text-xs text-amber-700">{t("inventory.noReportShort")}</span> : line.expected_base !== null ? qty(line.expected_base, line).main : ""}
+      </div>
       <div className="col-span-2 row-start-2 flex items-center gap-1.5 sm:col-span-1 sm:row-start-auto">
         {canType &&
           (inner ? (
@@ -263,6 +265,9 @@ function CompleteDialog({ inv, onClose }: { inv: Inventory; onClose: () => void 
             </p>
           </div>
         )}
+        {daily && inv.pos_status === "none" && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">{t("inventory.expectedNoPos", { day: inv.business_date })}</div>
+        )}
         {uncounted > 0 && !daily && (
           <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={zero} onChange={(e) => setZero(e.target.checked)} />
@@ -321,14 +326,20 @@ export function InventoryCountPage() {
 
   const inv = q.data;
   const editable = inv?.status === "in_progress" && can("inventory_count");
+  const noReport = !!inv?.business_date && !inv.blind && inv.pos_status === "none"; // today's Excel not uploaded (reply 203)
   const lines = useMemo(() => {
     const s = search.trim().toLowerCase();
-    // a daily count with today's POS file: Expected = start + in - the file's usage, the difference against it (reply 201);
-    // completing still sets the stock to what was counted
+    // a daily count: Expected = start + in - what today's POS file uses, the difference against it (reply 201); without
+    // the file neither is shown, not the book stock (owner, reply 203; reviewer, 204). Completing still sets the stock
+    // to what was counted.
     const shown = (inv?.lines ?? []).map((l) =>
-      l.expected_pos_base == null
+      !inv?.business_date
         ? l
-        : { ...l, expected_base: l.expected_pos_base, diff_base: l.counted_base === null ? null : new Big(l.counted_base).minus(l.expected_pos_base).toString() },
+        : {
+            ...l,
+            expected_base: l.expected_pos_base ?? null,
+            diff_base: l.expected_pos_base == null || l.counted_base === null ? null : new Big(l.counted_base).minus(l.expected_pos_base).toString(),
+          },
     );
     return shown.filter((l) => {
       if (s && !l.product_name.toLowerCase().includes(s) && !l.product_sku.toLowerCase().includes(s)) return false;
@@ -392,7 +403,7 @@ export function InventoryCountPage() {
         <Select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
           <option value="all">{t("inventory.filter.all")}</option>
           <option value="todo">{t("inventory.filter.todo")}</option>
-          {!inv.blind && <option value="diff">{t("inventory.filter.diff")}</option>}
+          {!inv.blind && !noReport && <option value="diff">{t("inventory.filter.diff")}</option>}
         </Select>
         {editable && (
           <ProductPicker products={products.filter((p) => !inv.lines.some((l) => l.product_id === p.id))} value={extra?.id ?? null} onChange={setExtra} />
@@ -402,8 +413,8 @@ export function InventoryCountPage() {
 
       {editable && <p className="mb-2 text-xs text-zinc-500">{t("inventory.listHint")}</p>}
       {inv.business_date && !inv.blind && inv.pos_status && (
-        <p className={cn("mb-2 text-xs", inv.pos_status === "none" ? "text-amber-700" : "text-zinc-500")}>
-          {t(inv.pos_status === "none" ? "inventory.expectedNoPos" : "inventory.expectedByPos")}
+        <p className={cn("mb-2 text-xs", noReport ? "font-medium text-amber-700" : "text-zinc-500")}>
+          {t(noReport ? "inventory.expectedNoPos" : "inventory.expectedByPos", { day: inv.business_date })}
         </p>
       )}
       <Card className="divide-y divide-zinc-100 p-0">
@@ -422,6 +433,7 @@ export function InventoryCountPage() {
             line={l}
             index={i + (extraLine ? 1 : 0)}
             editable={editable}
+            noReport={noReport}
             pending={pending.find((p) => p.productId === l.product_id)}
             problem={problems[l.product_id]}
             onSave={saveLine(l.product_id, l.version)}
