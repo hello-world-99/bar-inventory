@@ -48,7 +48,7 @@ const sections: { key: string; items: NavItem[] }[] = [
     items: [
       { to: "/sales", key: "sales", icon: Receipt }, // upload the Excel first, then count: Expected comes from it
       { to: "/inventory", key: "inventory", icon: ClipboardCheck },
-      { to: "/write-offs", key: "countReports", icon: PackageMinus, perm: "manual_write_off" }, // was Write-offs (reply 221)
+      { to: "/write-offs", key: "countReports", icon: PackageMinus }, // was Write-offs (reply 221); everyone (234)
     ],
   },
   {

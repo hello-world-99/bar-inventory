@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/auth/AuthContext";
 import { useActiveLocations } from "@/components/pickers";
 import { Alert, Badge, Card, cn, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -19,8 +20,12 @@ import { Segmented } from "../SitePage";
  */
 export function CountReportsPage() {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "write-offs" ? "write-offs" : "reports";
+  // reports for everyone, the write-offs tab stays admin + manager (owner, reply 234)
+  const writeOffs = can("manual_write_off");
+  const tab = writeOffs && params.get("tab") === "write-offs" ? "write-offs" : "reports";
+  if (!writeOffs) return <ReportList />;
   return (
     <>
       <div className="mb-4">

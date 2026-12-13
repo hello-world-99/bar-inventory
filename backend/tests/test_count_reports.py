@@ -27,7 +27,7 @@ def test_count_reports_compare_and_take_reasons(client, db, admin_h, manager_h, 
 
     k = _count(client, admin_h, loc, {fish: 15})
     b = _count(client, admin_h, bar, {fish: 3})
-    assert client.get(f"{P}/inventories/reports", headers=staff_h).status_code == 403  # as Write-offs: admin, manager
+    assert client.get(f"{P}/inventories/reports", headers=staff_h).status_code == 200  # everyone (owner, reply 234)
     reps = {x["id"]: x for x in client.get(f"{P}/inventories/reports", headers=manager_h).json()}
     # the kitchen without today's POS file: no expected, no difference (replies 203/204); the bar: against the book
     assert (reps[k["id"]]["pos_status"], reps[k["id"]]["diff_count"]) == ("none", 0)
@@ -41,8 +41,7 @@ def test_count_reports_compare_and_take_reasons(client, db, admin_h, manager_h, 
     # the reason: admin and manager, on a completed count, with the line version; the stock never moves
     line = next(x for x in client.get(f"{P}/inventories/{k['id']}", headers=admin_h).json()["lines"] if x["product_id"] == fish)
     url = f"{P}/inventories/{k['id']}/lines/{fish}/reason"
-    assert client.put(url, json={"reason": "spoiled", "version": line["version"]}, headers=staff_h).status_code == 403
-    r = client.put(url, json={"reason": "  one portion spoiled  ", "version": line["version"]}, headers=manager_h)
+    r = client.put(url, json={"reason": "  one portion spoiled  ", "version": line["version"]}, headers=staff_h)  # all can (234)
     assert r.status_code == 200, r.text
     assert r.json()["diff_reason"] == "one portion spoiled" and r.json()["diff_reason_by_name"] and r.json()["diff_reason_at"]
     stale = client.put(url, json={"reason": "other", "version": line["version"]}, headers=admin_h)

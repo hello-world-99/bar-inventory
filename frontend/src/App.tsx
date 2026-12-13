@@ -54,20 +54,12 @@ export function App() {
         <Route path="receipts" element={<Navigate to="/deliveries" replace />} />
         <Route
           path="write-offs"
-          element={
-            <RequirePerm perm="manual_write_off">
-              <CountReportsPage />
-            </RequirePerm>
-          }
+          element={<CountReportsPage />}
         />
         {/* "Write-offs" is "Count reports" now, the write-offs a tab of it (owner, replies 221/231) */}
         <Route
           path="write-offs/:id"
-          element={
-            <RequirePerm perm="manual_write_off">
-              <CountReportPage />
-            </RequirePerm>
-          }
+          element={<CountReportPage />}
         />
         <Route path="transfers" element={<DocumentsPage key="transfer" type="transfer" />} />
         <Route path="inventory" element={<InventoryListPage />} />

@@ -34,8 +34,9 @@ router = APIRouter(prefix="/inventories", tags=["inventory"])
 Counter = Annotated[User, Depends(require(Perm.inventory_count))]
 Reviewer = Annotated[User, Depends(require(Perm.inventory_review))]
 Viewer = Annotated[User, Depends(require(Perm.view))]
-# count reports and the reasons of differences: as the Write-offs they replace in the menu (admin, manager; reply 222)
-ReportReader = Annotated[User, Depends(require(Perm.manual_write_off))]
+# count reports and the reasons of differences: everyone (owner, reply 234: "all can"); staff under a blind count
+# sees no expected there either
+ReportReader = Annotated[User, Depends(require(Perm.view))]
 
 
 # ------------------------------------------------------------------ schemas
