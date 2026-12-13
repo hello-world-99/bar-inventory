@@ -1,10 +1,10 @@
-"""A dash is 1 ml (owner, agent-room reply 245)
+"""A dash is 1 ml; a float and a layer half an oz, 15 ml (owner, agent-room replies 245, 247)
 
 Revision ID: 0020
 Revises: 0019
 Create Date: 2026-12-14
 
-Data only: the dash measure gets 1 ml where nobody has set an amount yet. Draft POS days follow at once; days already
+Data only: these measures get their amount where nobody has set one yet (a measure without an amount is in no norm). Draft POS days follow at once; days already
 written off keep what they wrote off.
 """
 
@@ -18,6 +18,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("UPDATE measures SET amount = 1 WHERE code = 'dash' AND amount IS NULL")
+    op.execute("UPDATE measures SET amount = 15 WHERE code IN ('float', 'layer') AND amount IS NULL")
 
 
 def downgrade() -> None:

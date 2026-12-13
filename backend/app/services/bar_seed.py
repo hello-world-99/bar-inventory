@@ -20,8 +20,8 @@ MEASURES = [
     ("dash", "dash", "measure", "ml", 1),  # owner: 1 dash = 1 ml (reply 245)
     ("tsp", "tsp", "measure", "g", 4),
     ("little", "little (Martini extra dry)", "measure", "ml", None),
-    ("float", "float (red wine)", "measure", "ml", None),
-    ("layer", "layer (grenadine)", "measure", "ml", None),
+    ("float", "float (red wine)", "measure", "ml", 15),  # owner: half an oz (reply 247)
+    ("layer", "layer (grenadine)", "measure", "ml", 15),  # owner: half an oz (reply 247)
 ]
 
 
