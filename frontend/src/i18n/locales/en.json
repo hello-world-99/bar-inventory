@@ -302,6 +302,8 @@
     "deliverTo": "Deliver to",
     "deliverToHint": "Each product goes to its own place: bar products to the bar, kitchen products to the kitchen.",
     "noPlaceHere": "This site has no active place for this product.",
+    "writeOffFrom": "Write off at",
+    "writeOffFromHint": "Each product comes off its own place: bar products off the bar, kitchen products off the kitchen.",
     "transferSitesHint": "Between two sites each product moves from its own place to the same place there.",
     "qty": "Quantity",
     "unitPrice": "Price per unit",

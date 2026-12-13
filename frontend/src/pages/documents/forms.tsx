@@ -227,6 +227,54 @@ function useLines(initialLocation: number | null = null) {
   };
 }
 
+/**
+ * Deliveries and write-offs name a site (HQ, C2) and each product takes the place of its own kind there (owner,
+ * replies 225, 238, 252), or a place outside the sites as before.
+ */
+function useSiteTarget(products: Product[], locations: Location[], lines: Line[], label: string, hint: string) {
+  const { t } = useTranslation();
+  const sites = useSites().data ?? [];
+  const outside = locations.filter((l) => l.site_id === null);
+  const [dest, setDest] = useState("");
+  const only = sites.length === 1 && outside.length === 0 ? `s:${sites[0].id}` : "";
+  const target = dest || only;
+  const siteId = target.startsWith("s:") ? Number(target.slice(2)) : null;
+  const placeId = target.startsWith("l:") ? Number(target.slice(2)) : null;
+  const whereTo = (l: Line): number | null => {
+    if (placeId !== null) return placeId;
+    const p = products.find((x) => x.id === l.product_id);
+    return siteId === null || !p ? null : (locations.find((x) => x.site_id === siteId && x.kind === p.place_kind)?.id ?? null);
+  };
+  const resolved = lines.map((l) => ({ ...l, location_id: whereTo(l) }));
+  const placeText = (l: Line) => {
+    if (!l.product_id) return null;
+    const at = whereTo(l);
+    return at === null ? (
+      <p className="pt-2 text-xs text-amber-700">{t("docs.noPlaceHere")}</p>
+    ) : (
+      <div className="pt-2 text-sm text-zinc-600">{locations.find((x) => x.id === at)?.name}</div>
+    );
+  };
+  const siteSelect = (
+    <Field label={label} hint={siteId !== null ? hint : undefined}>
+      <Select value={target} onChange={(e) => setDest(e.target.value)}>
+        {!target && <option value="">{t("common.select")}</option>}
+        {sites.map((s) => (
+          <option key={s.id} value={`s:${s.id}`}>
+            {s.name}
+          </option>
+        ))}
+        {outside.map((l) => (
+          <option key={l.id} value={`l:${l.id}`}>
+            {l.name}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+  return { target, siteId, siteSelect, placeText, resolved };
+}
+
 // --------------------------------------------------------------------- receipt
 export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) => void; onCancel: () => void }) {
   const { t } = useTranslation();
@@ -240,22 +288,7 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
   const [localErr, setLocalErr] = useState<string | null>(null);
   const { m, needsBackdate } = useDocSubmit("/receipts", onDone);
   const tz = useTimeZone();
-  // the delivery goes to a site (HQ, C2) and each product to its bar or kitchen by itself (owner, reply 225), or to
-  // a place outside the sites as before
-  const sites = useSites().data ?? [];
-  const outside = locations.filter((l) => l.site_id === null);
-  const [dest, setDest] = useState("");
-  const only = sites.length === 1 && outside.length === 0 ? `s:${sites[0].id}` : "";
-  const target = dest || only;
-  const siteId = target.startsWith("s:") ? Number(target.slice(2)) : null;
-  const placeId = target.startsWith("l:") ? Number(target.slice(2)) : null;
-  // each product goes to the place of its own kind at the site (owner, reply 238): no choosing per line
-  const whereTo = (l: Line): number | null => {
-    if (placeId !== null) return placeId;
-    const p = products.find((x) => x.id === l.product_id);
-    return siteId === null || !p ? null : (locations.find((x) => x.site_id === siteId && x.kind === p.place_kind)?.id ?? null);
-  };
-  const resolved = lines.map((l) => ({ ...l, location_id: whereTo(l) }));
+  const { target, siteSelect, placeText, resolved } = useSiteTarget(products, locations, lines, t("docs.deliverTo"), t("docs.deliverToHint"));
 
   function send(confirm = false) {
     const err = dateError(date, tz, t) ?? (target ? null : t("docs.errors.site")) ?? validate(resolved, true, t);
@@ -267,15 +300,6 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
       lines: resolved.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
     });
   }
-  const placeText = (l: Line) => {
-    const at = whereTo(l);
-    if (!l.product_id) return null;
-    return at === null ? (
-      <p className="pt-2 text-xs text-amber-700">{t("docs.noPlaceHere")}</p>
-    ) : (
-      <div className="pt-2 text-sm text-zinc-600">{locations.find((x) => x.id === at)?.name}</div>
-    );
-  };
 
   return (
     <form onSubmit={(e: FormEvent) => (e.preventDefault(), send())} className="space-y-5">
@@ -287,21 +311,7 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
         <Field label={t("docs.invoice")}>
           <Input value={invoice} onChange={(e) => setInvoice(e.target.value)} maxLength={64} />
         </Field>
-        <Field label={t("docs.deliverTo")} hint={siteId !== null ? t("docs.deliverToHint") : undefined}>
-          <Select value={target} onChange={(e) => setDest(e.target.value)}>
-            {!target && <option value="">{t("common.select")}</option>}
-            {sites.map((s) => (
-              <option key={s.id} value={`s:${s.id}`}>
-                {s.name}
-              </option>
-            ))}
-            {outside.map((l) => (
-              <option key={l.id} value={`l:${l.id}`}>
-                {l.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {siteSelect}
       </DocHeader>
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t("docs.lines")}</h3>
@@ -341,15 +351,16 @@ export function WriteOffForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   const [localErr, setLocalErr] = useState<string | null>(null);
   const { m, needsBackdate } = useDocSubmit("/write-offs", onDone);
   const tz = useTimeZone();
+  const { target, siteSelect, placeText, resolved } = useSiteTarget(products, locations, lines, t("docs.writeOffFrom"), t("docs.writeOffFromHint"));
 
   function send(override = false) {
-    const err = dateError(date, tz, t) ?? (!reason ? t("docs.errors.reason") : validate(lines, true, t));
+    const err = dateError(date, tz, t) ?? (!reason ? t("docs.errors.reason") : null) ?? (target ? null : t("docs.errors.site")) ?? validate(resolved, true, t);
     setLocalErr(err);
     if (err) return;
     m.mutate({
       reason, comment, doc_date: isoOrUndefined(date, tz),
       confirm_backdate: override && needsBackdate,
-      lines: lines.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
+      lines: resolved.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
     });
   }
 
@@ -369,12 +380,22 @@ export function WriteOffForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
             ))}
           </Select>
         </Field>
-        <div className="hidden sm:block" />
+        {siteSelect}
       </DocHeader>
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t("docs.lines")}</h3>
         {lines.map((l, i) => (
-          <LineRow key={l.key} moves={[{ location_id: l.location_id, sign: -1 }]} line={l} products={products} locations={locations} showLocation onChange={(x) => update(i, x)} onRemove={lines.length > 1 ? () => remove(i) : undefined} />
+          <LineRow
+            key={l.key}
+            moves={[{ location_id: resolved[i].location_id, sign: -1 }]}
+            line={l}
+            products={products}
+            locations={locations}
+            showLocation={!!target}
+            locationNode={placeText(l)}
+            onChange={(x) => update(i, x)}
+            onRemove={lines.length > 1 ? () => remove(i) : undefined}
+          />
         ))}
         <Button variant="ghost" onClick={add}>
           <Plus className="h-4 w-4" /> {t("docs.addLine")}
