@@ -106,6 +106,14 @@ def post(client, h, imp, loc=None, **kw):
     return client.post(f"{P}/sales-imports/{imp['id']}/post", json=body, headers=h)
 
 
+def bar_product(client, h, name="Tonic", unit="l") -> int:
+    """A bar product (soft drinks: place_kind bar, reply 238); its base is ml."""
+    cat = next(c["id"] for c in client.get(f"{P}/categories", headers=h).json() if c["code"] == "soft_drinks")
+    r = client.post(f"{P}/products", json={"name": name, "sku": name.upper(), "category_id": cat, "unit": unit}, headers=h)
+    assert r.status_code == 201 and r.json()["place_kind"] == "bar", r.text
+    return r.json()["id"]
+
+
 def by_sku(report):
     return {i["product_sku"]: Decimal(i["qty_base"]) for i in report["items"]}
 

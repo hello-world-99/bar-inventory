@@ -53,6 +53,9 @@ def seed(conn: Connection) -> None:
 
     has_station = conn.scalar(text(
         "SELECT 1 FROM information_schema.columns WHERE table_name = 'pos_items' AND column_name = 'station'"))
+    if conn.scalar(text("SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'place_kind'")):
+        # a later schema (0019+): these are kitchen products whatever the default
+        conn.execute(text("UPDATE products SET place_kind = 'kitchen' WHERE sku = ANY(:s)"), {"s": [p[0] for p in PRODUCTS]})
     for code, pos_name, components in NORMS:
         if conn.scalar(text("SELECT 1 FROM pos_items WHERE code = :c"), {"c": code}):
             continue

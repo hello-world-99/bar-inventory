@@ -42,12 +42,13 @@ interface Draft {
   full_weight_g: string;
   empty_weight_g: string;
   piece_weight_g: string; // g per wedge
+  place_kind: "" | "bar" | "kitchen"; // "": by the category (reply 238)
   location_mins: Record<string, string>; // location id -> minimum there, in product unit; "" = none
 }
 
 function toDraft(p?: ProductDetail): Draft {
   if (!p)
-    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "", piece_weight_g: "", location_mins: {} };
+    return { name: "", sku: "", category_id: "", unit: "bottle", unit_size: "700", min_stock: "0", barcode: "", full_weight_g: "", empty_weight_g: "", piece_weight_g: "", place_kind: "", location_mins: {} };
   return {
     location_mins: Object.fromEntries(p.location_mins.map((m) => [String(m.location_id), plain(fromBase(m.min_stock_base, p.unit, p))])),
     name: p.name,
@@ -60,6 +61,7 @@ function toDraft(p?: ProductDetail): Draft {
     full_weight_g: p.full_weight_g ?? "",
     empty_weight_g: p.empty_weight_g ?? "",
     piece_weight_g: p.piece_weight_g ? plain(new Big(p.piece_weight_g)) : "",
+    place_kind: p.place_kind,
   };
 }
 
@@ -75,6 +77,9 @@ function ProductForm({ product, onDone }: { product?: ProductDetail; onDone: () 
   const locations = useActiveLocations();
   const locked = !!product?.units_locked;
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  // a new product lives where its category suggests until chosen (kitchen categories -> kitchen, reply 238)
+  const catCode = (cats.data ?? []).find((c) => String(c.id) === d.category_id)?.code;
+  const place: "bar" | "kitchen" = d.place_kind || (catCode === "kitchen" || catCode === "food_ingredients" ? "kitchen" : "bar");
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -102,6 +107,7 @@ function ProductForm({ product, onDone }: { product?: ProductDetail; onDone: () 
       name: d.name,
       sku: d.sku,
       category_id: Number(d.category_id),
+      place_kind: place,
       min_stock_base: toBase(d.min_stock, d.unit, unitInfo).toString(),
       barcode: d.barcode.trim() || null,
       full_weight_g: isBottle && d.full_weight_g.trim() ? d.full_weight_g.trim() : null,
@@ -154,6 +160,12 @@ function ProductForm({ product, onDone }: { product?: ProductDetail; onDone: () 
               {catName(c)}
             </option>
           ))}
+        </Select>
+      </Field>
+      <Field label={t("products.place")} hint={t("products.placeHint")}>
+        <Select value={place} onChange={(e) => set({ place_kind: e.target.value as Draft["place_kind"] })}>
+          <option value="bar">{t("sites.kinds.bar")}</option>
+          <option value="kitchen">{t("sites.kinds.kitchen")}</option>
         </Select>
       </Field>
       <Field label={t("products.unit")} hint={locked ? t("products.unitsLocked") : undefined}>

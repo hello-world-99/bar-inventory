@@ -5,13 +5,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BalanceText } from "@/components/BalanceText";
 import { LocationSelect, ProductPicker, QtyField, useActiveLocations, useActiveProducts, useSites } from "@/components/pickers";
-import { Alert, Button, cn, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useAppSettings, useQty } from "@/lib/format";
 import { nowLocalIn, zonedLocalToIso } from "@/lib/tz";
 import { WRITE_OFF_REASONS, type Location, type Product, type StockDocument, type StockRow, type WriteOffReason } from "@/lib/types";
-import { receiptPlace, type SitePlaces } from "@/lib/receiptPlace";
 import { toBase, type Unit } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 import { DateTimeInput } from "@/components/DateInputs";
@@ -23,8 +22,6 @@ interface Line {
   location_id: number | null;
   qty: string;
   qty_unit: Unit | null;
-  /** deliveries: bar or kitchen picked by hand (else chosen by the product, reply 225) */
-  place?: "bar" | "kitchen";
 }
 
 const newLine = (location_id: number | null = null): Line => ({ key: uuidv4(), product_id: null, location_id, qty: "", qty_unit: null });
@@ -174,7 +171,13 @@ function LineRow({ line, products, locations, showLocation, onChange, onRemove, 
       </div>
       {showLocation && (
         <div className="sm:col-span-3">
-          {locationNode ?? <LocationSelect locations={locations} value={line.location_id} onChange={(id) => onChange({ ...line, location_id: id })} />}
+          {locationNode ?? (
+            <LocationSelect
+              locations={locations.filter((l) => !p || l.kind === null || l.kind === p.place_kind)} // only its own kind (reply 238)
+              value={line.location_id}
+              onChange={(id) => onChange({ ...line, location_id: id })}
+            />
+          )}
         </div>
       )}
       <div className={showLocation ? "sm:col-span-3" : "sm:col-span-4"}>
@@ -246,18 +249,11 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
   const target = dest || only;
   const siteId = target.startsWith("s:") ? Number(target.slice(2)) : null;
   const placeId = target.startsWith("l:") ? Number(target.slice(2)) : null;
-  const places: SitePlaces = {
-    bar: locations.find((l) => l.site_id === siteId && l.kind === "bar")?.id ?? null,
-    kitchen: locations.find((l) => l.site_id === siteId && l.kind === "kitchen")?.id ?? null,
-  };
-  const stock = useStockMap();
-  const held = (pid: number) => Array.from(stock.values()).filter((r) => r.product_id === pid);
+  // each product goes to the place of its own kind at the site (owner, reply 238): no choosing per line
   const whereTo = (l: Line): number | null => {
     if (placeId !== null) return placeId;
-    if (siteId === null) return null;
-    if (l.place) return places[l.place];
     const p = products.find((x) => x.id === l.product_id);
-    return p ? receiptPlace(p.category_code, places, held(p.id)) : null;
+    return siteId === null || !p ? null : (locations.find((x) => x.site_id === siteId && x.kind === p.place_kind)?.id ?? null);
   };
   const resolved = lines.map((l) => ({ ...l, location_id: whereTo(l) }));
 
@@ -271,28 +267,13 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
       lines: resolved.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
     });
   }
-  const placeToggle = (l: Line, i: number) => {
-    if (siteId === null) return <div className="pt-2 text-sm text-zinc-500">{locations.find((x) => x.id === placeId)?.name ?? ""}</div>;
+  const placeText = (l: Line) => {
     const at = whereTo(l);
-    return (
-      <div className="space-y-1">
-        <div className="inline-flex rounded-lg border border-zinc-300 p-0.5" role="group" aria-label={t("docs.location")}>
-          {(["bar", "kitchen"] as const).map((k) =>
-            places[k] === null ? null : (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={at === places[k]}
-                onClick={() => update(i, { ...l, place: k })}
-                className={cn("min-h-9 rounded-md px-3 text-sm", at === places[k] ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100")}
-              >
-                {t(`sites.kinds.${k}`)}
-              </button>
-            ),
-          )}
-        </div>
-        {l.product_id && at === null && <p className="text-xs text-amber-700">{t("docs.pickPlace")}</p>}
-      </div>
+    if (!l.product_id) return null;
+    return at === null ? (
+      <p className="pt-2 text-xs text-amber-700">{t("docs.noPlaceHere")}</p>
+    ) : (
+      <div className="pt-2 text-sm text-zinc-600">{locations.find((x) => x.id === at)?.name}</div>
     );
   };
 
@@ -332,8 +313,8 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
             products={products}
             locations={locations}
             showLocation={!!target}
-            locationNode={placeToggle(l, i)}
-            onChange={(x) => update(i, x.product_id !== l.product_id ? { ...x, place: undefined } : x)}
+            locationNode={placeText(l)}
+            onChange={(x) => update(i, x)}
             onRemove={lines.length > 1 ? () => remove(i) : undefined}
           />
         ))}
@@ -410,8 +391,36 @@ export function TransferForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   const products = useActiveProducts().data ?? [];
   const locations = useActiveLocations().data ?? [];
   const { lines, update, add, remove } = useLines();
-  const [from, setFrom] = useState<number | null>(null);
-  const [to, setTo] = useState<number | null>(null);
+  // HQ -> C2 as sites: each product between the places of its own kind (owner, reply 240); places outside the sites
+  // as before
+  const sites = useSites().data ?? [];
+  const outside = locations.filter((l) => l.site_id === null);
+  const [fromKey, setFrom] = useState("");
+  const [toKey, setTo] = useState("");
+  const pick = (k: string) => (k ? { site: k.startsWith("s:") ? Number(k.slice(2)) : null, loc: k.startsWith("l:") ? Number(k.slice(2)) : null } : null);
+  const from = pick(fromKey);
+  const to = pick(toKey);
+  const placeOf = (end: ReturnType<typeof pick>, pid: number | null): number | null => {
+    if (!end) return null;
+    if (end.loc !== null) return end.loc;
+    const p = products.find((x) => x.id === pid);
+    return p ? (locations.find((x) => x.site_id === end.site && x.kind === p.place_kind)?.id ?? null) : null;
+  };
+  const endOptions = (exclude: string) => (
+    <>
+      <option value="">{t("common.select")}</option>
+      {sites.map((s) => (
+        <option key={s.id} value={`s:${s.id}`} disabled={`s:${s.id}` === exclude}>
+          {s.name}
+        </option>
+      ))}
+      {outside.map((l) => (
+        <option key={l.id} value={`l:${l.id}`} disabled={`l:${l.id}` === exclude}>
+          {l.name}
+        </option>
+      ))}
+    </>
+  );
   const [date, setDate] = useState("");
   const [comment, setComment] = useState("");
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -421,9 +430,13 @@ export function TransferForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   function send(override = false) {
     const err = dateError(date, tz, t) ?? (!from || !to ? t("docs.errors.fromTo") : validate(lines, false, t));
     setLocalErr(err);
-    if (err) return;
+    if (err || !from || !to) return;
+    const bySite = from.site !== null && to.site !== null;
     m.mutate({
-      from_location_id: from, to_location_id: to, comment, doc_date: isoOrUndefined(date, tz),
+      ...(bySite
+        ? { from_site_id: from.site, to_site_id: to.site }
+        : { from_location_id: from.loc ?? placeOf(from, lines[0]?.product_id ?? null), to_location_id: to.loc ?? placeOf(to, lines[0]?.product_id ?? null) }),
+      comment, doc_date: isoOrUndefined(date, tz),
       confirm_backdate: override && needsBackdate,
       lines: lines.map((l) => ({ product_id: l.product_id, qty: l.qty, qty_unit: l.qty_unit })),
     });
@@ -433,17 +446,21 @@ export function TransferForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
     <form onSubmit={(e: FormEvent) => (e.preventDefault(), send())} className="space-y-5">
       {(localErr || m.error) && <Alert>{localErr ?? errorMessage(m.error, t)}</Alert>}
       <DocHeader date={date} setDate={setDate} comment={comment} setComment={setComment}>
-        <Field label={t("docs.from")}>
-          <LocationSelect locations={locations} value={from} onChange={setFrom} exclude={to} />
+        <Field label={t("docs.from")} hint={from?.site != null && to?.site != null ? t("docs.transferSitesHint") : undefined}>
+          <Select value={fromKey} onChange={(e) => setFrom(e.target.value)}>
+            {endOptions(toKey)}
+          </Select>
         </Field>
         <Field label={t("docs.to")}>
-          <LocationSelect locations={locations} value={to} onChange={setTo} exclude={from} />
+          <Select value={toKey} onChange={(e) => setTo(e.target.value)}>
+            {endOptions(fromKey)}
+          </Select>
         </Field>
       </DocHeader>
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t("docs.lines")}</h3>
         {lines.map((l, i) => (
-          <LineRow key={l.key} moves={[{ location_id: from, sign: -1 }, { location_id: to, sign: 1 }]} line={l} products={products} locations={locations} showLocation={false} onChange={(x) => update(i, x)} onRemove={lines.length > 1 ? () => remove(i) : undefined} />
+          <LineRow key={l.key} moves={[{ location_id: placeOf(from, l.product_id), sign: -1 }, { location_id: placeOf(to, l.product_id), sign: 1 }]} line={l} products={products} locations={locations} showLocation={false} onChange={(x) => update(i, x)} onRemove={lines.length > 1 ? () => remove(i) : undefined} />
         ))}
         <Button variant="ghost" onClick={add}>
           <Plus className="h-4 w-4" /> {t("docs.addLine")}

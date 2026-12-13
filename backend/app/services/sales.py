@@ -143,6 +143,8 @@ def compute_usage(db: Session, imp: SalesImport) -> Usage:
     unmapped: list[SalesImportLine] = []
     skipped: list[SalesImportLine] = []
     places = {} if frozen else site_places(db, imp.site_id)
+    kinds = {} if frozen else dict(db.execute(select(Product.id, Product.place_kind).where(
+        Product.id.in_({c.product_id for i in items.values() for c in i.components}))).all())
     if frozen:
         parts = [Part(u.pos_code, u.pos_name, u.sold_qty, u.product_id, u.per_unit_base, u.qty_base, u.covered_inventory_id, u.covered_at,
                       u.unit_cost_base, u.location_id)
@@ -164,8 +166,10 @@ def compute_usage(db: Session, imp: SalesImport) -> Usage:
         if sold == 0:
             continue
         for c in item.components:
+            # each product from its own place at the site (owner, reply 238): a bar product in a dish comes off the bar
+            station = PosStation(kinds[c.product_id].value)
             parts.append(Part(line.pos_code, line.pos_name, sold, c.product_id, c.qty_base, (sold * c.qty_base).quantize(QTY_QUANT),
-                              location_id=places.get(item.station), station=item.station))
+                              location_id=places.get(station), station=station))
     return Usage(parts, unmapped, skipped)
 
 

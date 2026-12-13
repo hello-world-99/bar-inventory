@@ -89,6 +89,8 @@ class Product(Base):
     empty_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
     # g in one wedge (unit "wedge"): converts counts typed in grams; editable at any time, the base stays wedges
     piece_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
+    # the bar or the kitchen: it is never kept in a place of the other kind (owner, reply 238; 0019)
+    place_kind: Mapped[LocationKind] = mapped_column(Enum(LocationKind, name="location_kind"), server_default="bar")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

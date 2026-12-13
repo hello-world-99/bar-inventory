@@ -90,9 +90,11 @@ def start(db: Session, user: User, location_id: int, comment: str, business_date
         # a kitchen is counted from one list of all its positions (owner, replies 190 and 194): besides its shelf, the
         # products of the kitchen norms and those with a minimum here, expected 0 when nothing is on record
         have = {pid for pid, _ in rows}
-        norm = select(PosItemComponent.product_id).join(PosItem, PosItem.id == PosItemComponent.pos_item_id).where(PosItem.station == PosStation.kitchen)
+        # (only kitchen products: a bar product is never kept here, reply 238)
+        norm = select(PosItemComponent.product_id).join(PosItem, PosItem.id == PosItemComponent.pos_item_id).where(PosItem.station != PosStation.skip)
         mins = select(ProductLocationMin.product_id).where(ProductLocationMin.location_id == loc.id)
-        more = db.scalars(select(Product.id).where(Product.is_active, or_(Product.id.in_(norm), Product.id.in_(mins))).order_by(Product.id))
+        more = db.scalars(select(Product.id).where(Product.is_active, Product.place_kind == LocationKind.kitchen,
+                                                   or_(Product.id.in_(norm), Product.id.in_(mins))).order_by(Product.id))
         db.add_all(InventoryLine(inventory_id=inv.id, product_id=pid, expected_at_start_base=Decimal(0), version=1) for pid in more if pid not in have)
     db.flush()
     return inv
@@ -137,6 +139,9 @@ def count_line(
         .execution_options(populate_existing=True)
     )
     if line is None:  # a product found on the shelf that was not in the snapshot
+        loc = db.get(Location, inv.location_id)
+        if loc is not None and loc.kind is not None and loc.kind != p.place_kind:  # reply 238
+            raise error(422, f"{p.name} is a {p.place_kind.value} product; it is not counted at {loc.name}", "wrong_place", product_id=p.id)
         if version not in (None, 0):
             raise error(409, "This line was removed or never existed; reload the count", "version_conflict")
         line = InventoryLine(inventory_id=inv.id, product_id=p.id, expected_at_start_base=_balance(db, p.id, inv.location_id), version=0)

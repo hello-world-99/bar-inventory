@@ -24,7 +24,8 @@ def bar(client, admin_h):
         return next(c["id"] for c in client.get(f"{P}/categories", headers=admin_h).json() if c["code"] == code)
 
     def prod(name, unit, size=None, category="alcohol", **kw):
-        body = {"name": name, "sku": name.upper(), "category_id": cat(category), "unit": unit} | ({"unit_size": str(size)} if size else {}) | kw
+        # all of them live in the bar, food ingredients included (lime, sugar: reply 238)
+        body = {"name": name, "sku": name.upper(), "category_id": cat(category), "unit": unit, "place_kind": "bar"} | ({"unit_size": str(size)} if size else {}) | kw
         r = client.post(f"{P}/products", json=body, headers=admin_h)
         assert r.status_code == 201, r.text
         return r.json()["id"]

@@ -104,6 +104,8 @@ export interface Product {
   full_weight_g: string | null;
   empty_weight_g: string | null;
   piece_weight_g?: string | null;
+  /** the bar or the kitchen: never kept in the other one (owner, reply 238) */
+  place_kind: LocationKind;
   is_active: boolean;
   total_qty_base: string;
   stock_value: string;

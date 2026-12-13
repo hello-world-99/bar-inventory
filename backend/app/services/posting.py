@@ -190,6 +190,25 @@ def _lock_balances(db: Session, pairs: Sequence[tuple[int, int]]) -> dict[tuple[
     return {(b.product_id, b.location_id): b for b in rows}
 
 
+def _check_places(db: Session, doc: StockDocument, deltas: list[Delta]) -> None:
+    """A bar product never moves in a kitchen and the other way round (owner, reply 238): every movement at a place
+    of a site must match the product's place_kind. Places outside the sites are free. Old stock that lies in the wrong
+    place can still leave it: a reversal, or a count that takes it down."""
+    if doc.type == DocType.reversal:
+        return
+    checked = [d for d in deltas if not (doc.type == DocType.inventory_adjustment and d.delta < 0)]
+    if not checked:
+        return
+    kinds = dict(db.execute(select(Location.id, Location.kind).where(Location.id.in_({d.location_id for d in checked}))).all())
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_({d.product_id for d in checked})))}
+    for d in checked:
+        kind, p = kinds.get(d.location_id), products[d.product_id]
+        if kind is not None and kind != p.place_kind:
+            place = db.get(Location, d.location_id).name
+            raise error(422, f"{p.name} is a {p.place_kind.value} product; it cannot go in or out at {place}", "wrong_place",
+                        product_id=p.id, location_id=d.location_id)
+
+
 def _post(
     db: Session,
     user: User,
@@ -201,6 +220,7 @@ def _post(
     pre_check: Callable[[list[tuple[int, int]]], None] | None = None,
 ) -> StockDocument:
     pairs = sorted({(d.product_id, d.location_id) for d in deltas})
+    _check_places(db, doc, deltas)
     balances = _lock_balances(db, pairs)
     # Checks that depend on other transactions (inventory completion) run only now, under the balance locks:
     # under READ COMMITTED they see anything committed by whoever held the locks before us.
@@ -379,22 +399,36 @@ def post_write_off(
                  pre_check=pre_check or _backdate_hook(db, user, doc, body.confirm_backdate))
 
 
+def _site_place(db: Session, site_id: int, kind) -> int:
+    loc = db.scalar(select(Location.id).where(Location.site_id == site_id, Location.kind == kind, Location.is_active))
+    if loc is None:
+        raise error(422, f"The site has no active {kind.value}", "no_place", site_id=site_id, kind=kind.value)
+    return loc
+
+
 def post_transfer(db: Session, user: User, body: TransferIn, req_hash: str) -> StockDocument:
-    if body.from_location_id == body.to_location_id:
+    by_site = body.from_site_id is not None
+    if (body.from_site_id, body.from_location_id) == (body.to_site_id, body.to_location_id):
         raise error(422, "Source and destination must differ", "same_location")
     now = db_now(db)
     doc_date = body.doc_date or now
-    locs = {body.from_location_id, body.to_location_id}
     check_date_bounds(doc_date, now)
-    _check_locations(db, locs)
     products = _lock_products(db, (line.product_id for line in body.lines))
+    # by sites: each product from the place of its kind at one site to that of the other (owner, reply 240)
+    ends = {}
+    for line in body.lines:
+        p = products[line.product_id]
+        ends[p.id] = ((_site_place(db, body.from_site_id, p.place_kind), _site_place(db, body.to_site_id, p.place_kind)) if by_site
+                      else (body.from_location_id, body.to_location_id))
+    _check_locations(db, {x for pair in ends.values() for x in pair})
 
     lines, deltas = [], []
     for i, line in enumerate(body.lines, 1):
         p = products[line.product_id]
+        src, dst = ends[p.id]
         qty, cost = _qty_base(line, p), current_cost(p)
-        lines.append(StockDocumentLine(line_no=i, product_id=p.id, location_from_id=body.from_location_id, location_to_id=body.to_location_id, qty_base=qty, unit_cost_base=cost))
-        deltas += [Delta(p.id, body.from_location_id, -qty, cost), Delta(p.id, body.to_location_id, qty, cost)]
+        lines.append(StockDocumentLine(line_no=i, product_id=p.id, location_from_id=src, location_to_id=dst, qty_base=qty, unit_cost_base=cost))
+        deltas += [Delta(p.id, src, -qty, cost), Delta(p.id, dst, qty, cost)]
 
     doc = _new_doc(body, DocType.transfer, user, doc_date, req_hash)
     doc.lines = lines

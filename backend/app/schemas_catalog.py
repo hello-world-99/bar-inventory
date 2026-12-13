@@ -121,6 +121,7 @@ class ProductOut(ORM):
     full_weight_g: Decimal | None
     empty_weight_g: Decimal | None
     piece_weight_g: Decimal | None = None
+    place_kind: LocationKind  # bar or kitchen (reply 238)
     is_active: bool
     total_qty_base: Decimal = Decimal("0")
     stock_value: Decimal = Decimal("0")  # current-price valuation (architecture section 4)
@@ -174,6 +175,7 @@ class ProductCreate(BaseModel):
     full_weight_g: Weight | None = None
     empty_weight_g: Weight | None = None
     piece_weight_g: PieceWeight | None = None
+    place_kind: LocationKind | None = None  # None: by the category (kitchen categories -> kitchen, else bar)
     location_mins: list[LocationMin] = []
 
 
@@ -191,6 +193,7 @@ class ProductUpdate(BaseModel):
     empty_weight_g: Weight | None = None
     piece_weight_g: PieceWeight | None = None
     location_mins: list[LocationMin] | None = None  # sent: replaces all of them ([] clears)
+    place_kind: LocationKind | None = None
     is_active: bool | None = None
 
 

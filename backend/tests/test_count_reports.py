@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from tests.test_daily import today
 from tests.test_posting import balance
-from tests.test_sales import FULL_STOCK, P, kitchen, stock_up, upload  # noqa: F401  (fixture)
+from tests.test_sales import FULL_STOCK, P, bar_product, kitchen, stock_up, upload  # noqa: F401  (fixture)
 
 
 def _count(client, h, loc, qty_by_pid):
@@ -22,11 +22,12 @@ def _count(client, h, loc, qty_by_pid):
 def test_count_reports_compare_and_take_reasons(client, db, admin_h, manager_h, staff_h, kitchen):
     fish, loc, bar = kitchen["KIT-FISH"], kitchen["loc"], kitchen["bar"]
     stock_up(client, admin_h, kitchen, FULL_STOCK)  # fish 20 at the kitchen
-    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [{"product_id": fish, "location_id": bar, "qty": "5"}]}, headers=admin_h)
+    cola = bar_product(client, admin_h, "Cola", unit="pcs")
+    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [{"product_id": cola, "location_id": bar, "qty": "5"}]}, headers=admin_h)
     assert r.status_code == 201, r.text
 
     k = _count(client, admin_h, loc, {fish: 15})
-    b = _count(client, admin_h, bar, {fish: 3})
+    b = _count(client, admin_h, bar, {cola: 3})
     assert client.get(f"{P}/inventories/reports", headers=staff_h).status_code == 200  # everyone (owner, reply 234)
     reps = {x["id"]: x for x in client.get(f"{P}/inventories/reports", headers=manager_h).json()}
     # the kitchen without today's POS file: no expected, no difference (replies 203/204); the bar: against the book
@@ -52,6 +53,6 @@ def test_count_reports_compare_and_take_reasons(client, db, admin_h, manager_h, 
     assert client.put(url, json={"reason": ""}, headers=admin_h).json()["diff_reason"] is None  # cleared
 
     running = client.post(f"{P}/inventories", json={"location_id": bar}, headers=admin_h).json()
-    r = client.put(f"{P}/inventories/{running['id']}/lines/{fish}/reason", json={"reason": "x"}, headers=admin_h)
+    r = client.put(f"{P}/inventories/{running['id']}/lines/{cola}/reason", json={"reason": "x"}, headers=admin_h)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "not_completed"
-    assert Decimal(next(x for x in client.get(f"{P}/inventories/{b['id']}", headers=admin_h).json()["lines"] if x["product_id"] == fish)["diff_base"]) == -2
+    assert Decimal(next(x for x in client.get(f"{P}/inventories/{b['id']}", headers=admin_h).json()["lines"] if x["product_id"] == cola)["diff_base"]) == -2

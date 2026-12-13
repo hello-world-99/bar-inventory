@@ -12,7 +12,7 @@ from sqlalchemy import text
 from tests.conftest import BACKEND_DIR, TEST_DB_URL
 from tests.test_inventory import complete, count, start
 from tests.test_posting import assert_journal_consistent, balance
-from tests.test_sales import FULL_STOCK, GRAMS, REFERENCE, kitchen, post, site, stock_up, upload, yesterday  # noqa: F401  (fixture)
+from tests.test_sales import FULL_STOCK, GRAMS, REFERENCE, bar_product, kitchen, post, site, stock_up, upload, yesterday  # noqa: F401  (fixture)
 
 P = "/api/v1"
 
@@ -53,50 +53,28 @@ def test_admin_creates_a_site_with_its_bar_and_kitchen(client, admin_h, manager_
 
 # ---------------------------------------------------------- POS per site
 def test_a_report_is_split_into_the_bar_and_the_kitchen_of_its_site(client, db, admin_h, staff_h, kitchen):
+    """Each product of a norm comes off its own place at the report's site (owner, reply 238): a kitchen product in a
+    bar item off the kitchen, a bar product off the bar."""
     stock_up(client, admin_h, kitchen, FULL_STOCK)
-    fries = kitchen["KIT-FRIES"]
+    fries, tonic = kitchen["KIT-FRIES"], bar_product(client, admin_h)
     r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [
-        {"product_id": fries, "location_id": kitchen["bar"], "qty": "1000", "qty_unit": "g", "unit_price": "0"}]}, headers=admin_h)
+        {"product_id": tonic, "location_id": kitchen["bar"], "qty": "1"}]}, headers=admin_h)
     assert r.status_code == 201, r.text
     rep = upload(client, staff_h).json()
     jager = next(x["pos_item_id"] for x in rep["unmapped"] if x["code"] == "001877")
-    r = client.put(f"{P}/pos-items/{jager}", json={"station": "bar", "components": [{"product_id": fries, "qty": "10", "qty_unit": "g"}]},
-                   headers=admin_h)
+    r = client.put(f"{P}/pos-items/{jager}", json={"station": "bar", "components": [
+        {"product_id": fries, "qty": "10", "qty_unit": "g"}, {"product_id": tonic, "qty": "20", "qty_unit": "ml"}]}, headers=admin_h)
     assert r.status_code == 200 and r.json()["station"] == "bar"
 
     rep = client.get(f"{P}/sales-imports/{rep['id']}", headers=staff_h).json()
     assert rep["site_name"] == "HQ" and rep["missing_places"] == []
     at = {(i["product_sku"], i["location_kind"]): Decimal(i["qty_base"]) for i in rep["items"]}
-    assert at[("KIT-FRIES", "kitchen")] == REFERENCE["KIT-FRIES"] and at[("KIT-FRIES", "bar")] == 230
-    bar_fries = next(i for i in rep["items"] if i["product_sku"] == "KIT-FRIES" and i["location_kind"] == "bar")
-    assert Decimal(bar_fries["balance_base"]) == 1000 and bar_fries["location_id"] == kitchen["bar"]
-
-    # a corrected product used at both places needs the place
-    amb = post(client, staff_h, rep, acknowledge_unmapped=True, lines=[{"product_id": fries, "qty_base": "200"}])
-    assert amb.status_code == 422 and amb.json()["detail"]["code"] == "location_required"
-    done = post(client, staff_h, rep, acknowledge_unmapped=True, lines=[{"product_id": fries, "location_id": kitchen["bar"], "qty_base": "200"}])
+    assert at == at | {("KIT-FRIES", "kitchen"): REFERENCE["KIT-FRIES"] + 230, ("TONIC", "bar"): 460}
+    assert ("KIT-FRIES", "bar") not in at
+    done = post(client, staff_h, rep, acknowledge_unmapped=True)
     assert done.status_code == 200, done.text
-    lines = db.execute(text("SELECT product_id, location_from_id, qty_base FROM stock_document_lines WHERE document_id = :d AND product_id = :p"),
-                       {"d": done.json()["write_off_id"], "p": fries}).all()
-    assert sorted((loc, Decimal(q)) for _, loc, q in lines) == sorted([(kitchen["loc"], REFERENCE["KIT-FRIES"]), (kitchen["bar"], Decimal(200))])
-    assert balance(db, fries, kitchen["bar"]) == 800
-    assert balance(db, fries, kitchen["loc"]) == FULL_STOCK["KIT-FRIES"] - REFERENCE["KIT-FRIES"]
-
-    # counted at the kitchen only: a correction compensates the kitchen, the bar's fries are simply rewritten
-    inv = start(client, admin_h, {"main": kitchen["loc"]}, "main")
-    assert count(client, admin_h, inv, fries, [(FULL_STOCK["KIT-FRIES"] - 2025, "g")]).status_code == 200
-    assert complete(client, admin_h, inv).status_code == 200
-    body = {"document_id": str(uuid.uuid4()), "reversal_id": str(uuid.uuid4()), "lines": [
-        {"product_id": fries, "location_id": kitchen["loc"], "qty_base": "2000"},
-        {"product_id": fries, "location_id": kitchen["bar"], "qty_base": "250"}]}
-    c = client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=admin_h)
-    assert c.status_code == 200, c.text
-    comp = db.execute(text("SELECT l.location_from_id, l.location_to_id, l.qty_base FROM stock_document_lines l "
-                           "JOIN stock_documents d ON d.id = l.document_id WHERE d.sales_import_id = :i AND d.type = 'inventory_adjustment'"),
-                      {"i": rep["id"]}).all()
-    assert [(f, t, Decimal(q)) for f, t, q in comp] == [(kitchen["loc"], None, Decimal(-25))]  # target - old = 2000 - 2025
-    assert balance(db, fries, kitchen["loc"]) == FULL_STOCK["KIT-FRIES"] - 2025  # stays as counted
-    assert balance(db, fries, kitchen["bar"]) == 750
+    assert balance(db, tonic, kitchen["bar"]) == 1000 - 460
+    assert balance(db, fries, kitchen["loc"]) == FULL_STOCK["KIT-FRIES"] - REFERENCE["KIT-FRIES"] - 230
     assert_journal_consistent(db)
 
 
@@ -135,7 +113,8 @@ def test_a_site_without_an_active_bar_cannot_write_off_bar_items(client, engine,
     clear 422, not a 500."""
     rep = upload(client, staff_h).json()
     jager = next(x["pos_item_id"] for x in rep["unmapped"] if x["code"] == "001877")
-    r = client.put(f"{P}/pos-items/{jager}", json={"station": "bar", "components": [{"product_id": kitchen["KIT-FISH"], "qty": "1"}]},
+    tonic = bar_product(client, admin_h)
+    r = client.put(f"{P}/pos-items/{jager}", json={"station": "bar", "components": [{"product_id": tonic, "qty": "20", "qty_unit": "ml"}]},
                    headers=admin_h)
     assert r.status_code == 200
     with engine.begin() as c:
@@ -335,8 +314,10 @@ def test_a_delivery_goes_to_one_site(client, admin_h, kitchen):
     """The delivery form picks a site and puts each product into its bar or kitchen (owner, reply 225): lines of one
     delivery never go to two sites."""
     c2 = site(client, admin_h, "C2")
-    line = lambda loc: {"product_id": kitchen["KIT-FISH"], "location_id": loc, "qty": "1"}  # noqa: E731
-    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(kitchen["loc"]), line(c2["bar"])]}, headers=admin_h)
+    tonic = bar_product(client, admin_h)
+    line = lambda pid, loc: {"product_id": pid, "location_id": loc, "qty": "1"}  # noqa: E731
+    fish = kitchen["KIT-FISH"]
+    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(fish, kitchen["loc"]), line(tonic, c2["bar"])]}, headers=admin_h)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "mixed_sites"
-    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(kitchen["loc"]), line(kitchen["bar"])]}, headers=admin_h)
+    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(fish, kitchen["loc"]), line(tonic, kitchen["bar"])]}, headers=admin_h)
     assert r.status_code == 201, r.text  # the bar and the kitchen of one site

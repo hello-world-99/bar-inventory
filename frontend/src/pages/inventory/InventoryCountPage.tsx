@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Modal } from "@/components/Modal";
-import { ProductPicker, useActiveProducts } from "@/components/pickers";
+import { ProductPicker, useActiveLocations, useActiveProducts } from "@/components/pickers";
 import { Alert, Badge, Button, Card, cn, Input, PageHeader, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { enqueue, isDefinite, loadQueue, settle, toRequest, type PendingCount } from "@/lib/countQueue";
@@ -298,6 +298,7 @@ export function InventoryCountPage() {
   const qc = useQueryClient();
   const dt = useDateTime();
   const products = useActiveProducts().data ?? [];
+  const allLocations = useActiveLocations().data ?? [];
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [extra, setExtra] = useState<Product | null>(null);
@@ -325,6 +326,7 @@ export function InventoryCountPage() {
   });
 
   const inv = q.data;
+  const placeKind = allLocations.find((l) => l.id === inv?.location_id)?.kind ?? null; // bar or kitchen products only (238)
   const editable = inv?.status === "in_progress" && can("inventory_count");
   const noReport = !!inv && !inv.blind && inv.pos_status === "none"; // today's Excel not uploaded (reply 203)
   const lines = useMemo(() => {
@@ -406,7 +408,11 @@ export function InventoryCountPage() {
           {!inv.blind && !noReport && <option value="diff">{t("inventory.filter.diff")}</option>}
         </Select>
         {editable && (
-          <ProductPicker products={products.filter((p) => !inv.lines.some((l) => l.product_id === p.id))} value={extra?.id ?? null} onChange={setExtra} />
+          <ProductPicker
+            products={products.filter((p) => !inv.lines.some((l) => l.product_id === p.id) && (!placeKind || p.place_kind === placeKind))} // reply 238
+            value={extra?.id ?? null}
+            onChange={setExtra}
+          />
         )}
       </div>
       {editable && <p className="-mt-2 mb-4 text-xs text-zinc-500">{t("inventory.addHint")}</p>}

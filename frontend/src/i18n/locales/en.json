@@ -177,6 +177,8 @@
     "kitchen": "Kitchen"
   },
   "products": {
+    "place": "Kept at",
+    "placeHint": "A bar product never goes into a kitchen, a kitchen product never into a bar.",
     "new": "New product",
     "name": "Name",
     "sku": "SKU",
@@ -298,8 +300,9 @@
     "lines": "Items",
     "location": "Location",
     "deliverTo": "Deliver to",
-    "deliverToHint": "Each product goes to the bar or the kitchen by itself; tap the other one in its row to change it.",
-    "pickPlace": "Choose the bar or the kitchen for this product.",
+    "deliverToHint": "Each product goes to its own place: bar products to the bar, kitchen products to the kitchen.",
+    "noPlaceHere": "This site has no active place for this product.",
+    "transferSitesHint": "Between two sites each product moves from its own place to the same place there.",
     "qty": "Quantity",
     "unitPrice": "Price per unit",
     "addLine": "Add item",

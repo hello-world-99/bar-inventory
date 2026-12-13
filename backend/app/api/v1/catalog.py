@@ -542,6 +542,15 @@ def _check_category(db: Session, category_id: int) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Category not found or inactive")
 
 
+KITCHEN_CATEGORIES = ("kitchen", "food_ingredients")
+
+
+def kind_by_category(db: Session, category_id: int) -> LocationKind:
+    """The default place of a new product (0019): kitchen categories -> the kitchen, everything else -> the bar."""
+    c = db.get(Category, category_id)
+    return LocationKind.kitchen if c is not None and c.code in KITCHEN_CATEGORIES else LocationKind.bar
+
+
 def _check_weights(full, empty) -> None:
     if full is not None and empty is not None and full <= empty:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Full bottle weight must exceed empty weight")
@@ -576,6 +585,7 @@ def create_product(body: ProductCreate, user: Manager, db: DbSession) -> Product
         full_weight_g=body.full_weight_g,
         empty_weight_g=body.empty_weight_g,
         piece_weight_g=body.piece_weight_g,
+        place_kind=body.place_kind or kind_by_category(db, body.category_id),
         is_active=True,
     )
     db.add(p)
@@ -634,6 +644,15 @@ def update_product(product_id: int, body: ProductUpdate, user: Manager, db: DbSe
     if price is not None and price != p.purchase_price:
         p.purchase_price = price
         p.price_updated_at = func.now()  # a manual price wins over receipts dated earlier
+    if "place_kind" in sent and body.place_kind is not None and body.place_kind != p.place_kind:
+        held = db.scalar(
+            select(func.count()).select_from(StockBalance).join(Location, Location.id == StockBalance.location_id)
+            .where(StockBalance.product_id == p.id, Location.kind == p.place_kind, StockBalance.qty_base != 0)
+        )
+        if held:  # it would lie in a place of the other kind (reply 239)
+            raise HTTPException(status.HTTP_409_CONFLICT, {"code": "place_has_stock", "message":
+                                f"{p.name} is still in stock at the {p.place_kind.value}; count it to zero there first"})
+        p.place_kind = body.place_kind
     for field in ("barcode", "full_weight_g", "empty_weight_g", "piece_weight_g"):  # nullable: explicit null clears
         if field in sent:
             setattr(p, field, getattr(body, field))

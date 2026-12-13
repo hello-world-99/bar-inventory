@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models.catalog import BaseUnit, Unit
 from app.models.stock import DocStatus, DocType, WriteOffReason
@@ -61,10 +61,21 @@ class WriteOffIn(DocCommon):
 
 
 class TransferIn(DocCommon):
-    from_location_id: int
-    to_location_id: int
+    # either two places, or two sites: then each product moves between the places of its own kind (owner, reply 240)
+    from_location_id: int | None = None
+    to_location_id: int | None = None
+    from_site_id: int | None = None
+    to_site_id: int | None = None
     allow_negative: bool = False
     lines: list[QtyIn] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_way(self):
+        places = self.from_location_id is not None and self.to_location_id is not None
+        sites = self.from_site_id is not None and self.to_site_id is not None
+        if places == sites or (places and (self.from_site_id or self.to_site_id)) or (sites and (self.from_location_id or self.to_location_id)):
+            raise ValueError("Send from_location_id and to_location_id, or from_site_id and to_site_id")
+        return self
 
 
 class ReverseIn(BaseModel):
