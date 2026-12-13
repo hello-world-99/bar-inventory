@@ -332,6 +332,7 @@
       "product": "Choose a product in every item.",
       "location": "Choose a location in every item.",
       "site": "Choose where the delivery goes.",
+      "writeOffSite": "Choose where it is written off.",
       "qty": "Enter a positive quantity in every item.",
       "reason": "Choose a reason.",
       "fromTo": "Choose both locations."

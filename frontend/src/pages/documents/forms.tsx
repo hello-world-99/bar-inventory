@@ -354,7 +354,7 @@ export function WriteOffForm({ onDone, onCancel }: { onDone: (d: StockDocument) 
   const { target, siteSelect, placeText, resolved } = useSiteTarget(products, locations, lines, t("docs.writeOffFrom"), t("docs.writeOffFromHint"));
 
   function send(override = false) {
-    const err = dateError(date, tz, t) ?? (!reason ? t("docs.errors.reason") : null) ?? (target ? null : t("docs.errors.site")) ?? validate(resolved, true, t);
+    const err = dateError(date, tz, t) ?? (!reason ? t("docs.errors.reason") : null) ?? (target ? null : t("docs.errors.writeOffSite")) ?? validate(resolved, true, t);
     setLocalErr(err);
     if (err) return;
     m.mutate({
