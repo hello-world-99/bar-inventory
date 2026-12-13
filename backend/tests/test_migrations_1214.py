@@ -18,7 +18,7 @@ def test_burger_meat_halves_and_drinks_move_to_the_bar(engine, db, client, admin
     cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
     meat, loc = kitchen["KIT-BURGER-MEAT"], kitchen["loc"]
     try:
-        command.downgrade(cfg, "0014")  # the live state: packs of 200 g, new POS items on the kitchen
+        # the live state before 0016/0017, made through the API of today's schema: packs of 200 g ...
         with engine.begin() as c:
             c.execute(text("UPDATE products SET unit_size = 200 WHERE id = :p"), {"p": meat})
         stock_up(client, admin_h, kitchen, {"KIT-BURGER-MEAT": 6400, "KIT-FRIES": 1000})  # "32 packs" of 200 g
@@ -30,7 +30,8 @@ def test_burger_meat_halves_and_drinks_move_to_the_bar(engine, db, client, admin
         assert client.post(f"{P}/inventories/{inv['id']}/complete", json={}, headers=admin_h).status_code == 200
         assert balance(db, meat, loc) == 6000
         assert upload(client, admin_h).status_code == 201
-        with engine.begin() as c:  # as the live database has them: everything on the kitchen
+        command.downgrade(cfg, "0015")  # (0016 down leaves packs of 200 g alone: its guard wants 100 g)
+        with engine.begin() as c:  # ... and every POS item on the kitchen
             c.execute(text("UPDATE pos_items SET station = 'kitchen'"))
 
         command.upgrade(cfg, "head")

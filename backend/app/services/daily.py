@@ -164,11 +164,42 @@ def pos_expected(db: Session, inv: Inventory) -> tuple[str, date, dict[int, Deci
     prev_lines = {x.product_id: x for x in (prev.lines if prev is not None else []) if x.counted_base is not None}
     day_start = sales.day_start(db, day)
     now = db_now(db)
+    pids = [x.product_id for x in inv.lines]
+    if not pids:
+        return ("draft" if pos.status == SalesImportStatus.draft else "done"), day, {}
+    # a few grouped queries for the whole count instead of two per line (count reports list them, reply 222)
+    book = dict(db.execute(
+        select(StockMovement.product_id, func.sum(StockMovement.delta_base))
+        .where(StockMovement.location_id == loc.id, StockMovement.product_id.in_(pids), StockMovement.doc_date < day_start)
+        .group_by(StockMovement.product_id)
+    ).all())
+    lows = [day_start] + [x.counted_at for x in prev_lines.values()]
+    orig = aliased(StockDocument)
+    moving = or_(
+        StockDocument.type.in_([DocType.receipt, DocType.transfer]),
+        and_(StockDocument.type == DocType.reversal, orig.type.in_([DocType.receipt, DocType.transfer])),
+    )
+    ins: dict[int, list[tuple[datetime, Decimal]]] = {}
+    for pid, delta, at in db.execute(
+        select(StockMovement.product_id, StockMovement.delta_base, StockMovement.doc_date)
+        .join(StockDocument, StockDocument.id == StockMovement.document_id)
+        .outerjoin(orig, orig.id == StockDocument.reversal_of)
+        .where(StockMovement.location_id == loc.id, StockMovement.product_id.in_(pids), StockMovement.doc_date >= min(lows),
+               StockMovement.doc_date <= now, moving)
+    ):
+        ins.setdefault(pid, []).append((at, delta))
     out: dict[int, Decimal] = {}
     for line in inv.lines:
+        pid = line.product_id
         until = line.counted_at if line.counted_base is not None and line.counted_at is not None else now
-        start, inflow = _start_inflow(db, line.product_id, loc, day_start, prev_lines.get(line.product_id), until)
-        out[line.product_id] = (start + inflow - ideal.get(line.product_id, Decimal(0))).quantize(QTY_QUANT)
+        before = prev_lines.get(pid)
+        if before is not None:  # as _start_inflow: after yesterday's count, up to this one
+            start = before.counted_base
+            inflow = sum((d for at, d in ins.get(pid, []) if before.counted_at < at <= until), Decimal(0))
+        else:
+            start = Decimal(book.get(pid) or 0)
+            inflow = sum((d for at, d in ins.get(pid, []) if day_start <= at <= until), Decimal(0))
+        out[pid] = (start + inflow - ideal.get(pid, Decimal(0))).quantize(QTY_QUANT)
     return ("draft" if pos.status == SalesImportStatus.draft else "done"), day, out
 
 

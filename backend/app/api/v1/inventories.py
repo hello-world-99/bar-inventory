@@ -28,12 +28,14 @@ from app.models import (
 )
 from app.services import daily
 from app.services import inventory as svc
-from app.services.posting import current_cost
+from app.services.posting import current_cost, error
 
 router = APIRouter(prefix="/inventories", tags=["inventory"])
 Counter = Annotated[User, Depends(require(Perm.inventory_count))]
 Reviewer = Annotated[User, Depends(require(Perm.inventory_review))]
 Viewer = Annotated[User, Depends(require(Perm.view))]
+# count reports and the reasons of differences: as the Write-offs they replace in the menu (admin, manager; reply 222)
+ReportReader = Annotated[User, Depends(require(Perm.manual_write_off))]
 
 
 # ------------------------------------------------------------------ schemas
@@ -57,6 +59,11 @@ class CountIn(BaseModel):
 
 class ClearIn(BaseModel):
     version: int | None = None
+
+
+class ReasonIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""  # empty: no reason
+    version: int | None = None  # the line version the client saw; None = overwrite
 
 
 class CompleteIn(BaseModel):
@@ -86,6 +93,10 @@ class LineOut(BaseModel):
     diff_cost: Decimal | None  # unrounded
     # kitchen count: start + in - the POS file of its day (replies 201, 206); null without a file, or blind
     expected_pos_base: Decimal | None = None
+    # count reports (reply 221): why counted and expected differ, by whom and when
+    diff_reason: str | None = None
+    diff_reason_by_name: str | None = None
+    diff_reason_at: datetime | None = None
 
 
 class InventoryOut(BaseModel):
@@ -114,6 +125,15 @@ class InventoryDetail(InventoryOut):
     lines: list[LineOut]
 
 
+class CountReportOut(InventoryOut):
+    """A completed count as a report (reply 222): lines differing from the expected, the red ones (at least one unit
+    and more than usage_diff_pct), and differences still without a reason. Expected: by the POS file for a kitchen
+    (none without the file), else the value the count was set against."""
+    diff_count: int
+    red_count: int
+    missing_reason: int
+
+
 # ------------------------------------------------------------------ helpers
 def _blind(db: Session, user: User) -> bool:
     return load_settings(db).blind_count and not has_perm(user.role, Perm.inventory_review)
@@ -125,7 +145,7 @@ def _name(u: type[User]):
 
 def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) -> InventoryDetail:
     blind = _blind(db, user)
-    starter, closer, counter = aliased(User), aliased(User), aliased(User)
+    starter, closer, counter, reasoner = aliased(User), aliased(User), aliased(User), aliased(User)
     loc_name, start_name, close_name = db.execute(
         select(Location.name, _name(starter), _name(closer))
         .select_from(Inventory)
@@ -136,10 +156,11 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
     ).one()
 
     rows = db.execute(
-        select(InventoryLine, Product, Category, _name(counter), StockBalance.qty_base)
+        select(InventoryLine, Product, Category, _name(counter), StockBalance.qty_base, _name(reasoner))
         .join(Product, Product.id == InventoryLine.product_id)
         .join(Category, Category.id == Product.category_id)
         .outerjoin(counter, counter.id == InventoryLine.counted_by)
+        .outerjoin(reasoner, reasoner.id == InventoryLine.diff_reason_by)
         .outerjoin(StockBalance, and_(StockBalance.product_id == Product.id, StockBalance.location_id == inv.location_id))
         .where(InventoryLine.inventory_id == inv.id)
         .order_by(func.lower(Product.name))
@@ -150,7 +171,7 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
         pos_status, pos_day, by_pos = got
     lines: list[LineOut] = []
     surplus = shortage = Decimal(0)
-    for line, p, c, counter_name, balance in rows:
+    for line, p, c, counter_name, balance, reason_by in rows:
         if inv.status == InventoryStatus.completed:
             expected, cost = line.expected_at_count_base, line.unit_cost_base
         else:
@@ -175,6 +196,8 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
                 unit_cost_base=None if blind else cost,
                 diff_cost=None if blind else diff_cost,
                 expected_pos_base=None if blind else by_pos.get(p.id),
+                diff_reason=line.diff_reason, diff_reason_by_name=reason_by if line.diff_reason else None,
+                diff_reason_at=line.diff_reason_at if line.diff_reason else None,
             )
         )
     return InventoryDetail(
@@ -237,6 +260,44 @@ def list_inventories(
     return [InventoryOut(**_detail(db, user, inv, with_lines=False).model_dump(exclude={"lines"})) for inv in db.scalars(stmt)]
 
 
+def shown_diff(inv: InventoryDetail, line: LineOut) -> Decimal | None:
+    """The difference a count report shows: against the POS file for a kitchen count (none without the file), else
+    against the value the count was set against."""
+    if line.counted_base is None:
+        return None
+    if inv.pos_status is not None:
+        return None if line.expected_pos_base is None else line.counted_base - line.expected_pos_base
+    return line.diff_base
+
+
+@router.get("/reports", response_model=list[CountReportOut])
+def count_reports(
+    user: ReportReader, db: DbSession, location_id: int | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> list[CountReportOut]:
+    """Completed counts, newest first, with their differences (owner, reply 221: "count reports")."""
+    pct = load_settings(db).usage_diff_pct
+    stmt = select(Inventory).where(Inventory.status == InventoryStatus.completed)
+    if location_id is not None:
+        stmt = stmt.where(Inventory.location_id == location_id)
+    out = []
+    for inv in db.scalars(stmt.order_by(Inventory.completed_at.desc()).limit(limit)):
+        d = _detail(db, user, inv)
+        diffs = [(x, shown_diff(d, x)) for x in d.lines]
+        diffs = [(x, v) for x, v in diffs if v is not None and v != 0]
+        base = d.model_dump(exclude={"lines"})
+        out.append(CountReportOut(
+            **base, diff_count=len(diffs),
+            red_count=sum(1 for x, v in diffs if is_red(v, x.expected_pos_base if d.pos_status is not None else x.expected_base, x.unit_size, pct)),
+            missing_reason=sum(1 for x, _ in diffs if not x.diff_reason),
+        ))
+    return out
+
+
+def is_red(diff: Decimal, expected: Decimal | None, unit_size: Decimal, pct: int) -> bool:
+    """At least one unit of the product and more than pct % of the expected (as the daily comparison)."""
+    return abs(diff) >= unit_size and abs(diff) * 100 > max(expected or Decimal(0), Decimal(0)) * pct
+
+
 @router.post("", response_model=InventoryDetail, status_code=201)
 def start_inventory(body: StartIn, user: Counter, db: DbSession) -> InventoryDetail:
     inv = _run(db, lambda: svc.start(db, user, body.location_id, body.comment))
@@ -258,6 +319,31 @@ def count_line(inventory_id: int, product_id: int, body: CountIn, user: Counter,
 @router.delete("/{inventory_id}/lines/{product_id}/count", response_model=LineOut)
 def clear_count(inventory_id: int, product_id: int, user: Counter, db: DbSession, version: int | None = None) -> LineOut:
     _run(db, lambda: svc.clear_count(db, inventory_id, product_id, version))
+    detail = _detail(db, user, _get(db, inventory_id))
+    return next(x for x in detail.lines if x.product_id == product_id)
+
+
+@router.put("/{inventory_id}/lines/{product_id}/reason", response_model=LineOut)
+def set_reason(inventory_id: int, product_id: int, body: ReasonIn, user: ReportReader, db: DbSession) -> LineOut:
+    """Why this line differs (reply 221). Only on a completed count; never touches the stock or the adjustment."""
+    def apply() -> None:
+        inv = db.scalar(select(Inventory).where(Inventory.id == inventory_id).with_for_update())
+        if inv is None:
+            raise HTTPException(404, "Inventory not found")
+        if inv.status != InventoryStatus.completed:
+            raise error(409, "A reason is written on a completed count", "not_completed")
+        line = db.scalar(select(InventoryLine).where(InventoryLine.inventory_id == inv.id, InventoryLine.product_id == product_id)
+                         .with_for_update())
+        if line is None:
+            raise HTTPException(404, "Line not found")
+        if body.version is not None and body.version != line.version:
+            raise error(409, "Someone else changed this line; reload to see it", "version_conflict", current_version=line.version)
+        line.diff_reason = body.reason or None
+        line.diff_reason_by = user.id if body.reason else None
+        line.diff_reason_at = func.now() if body.reason else None
+        line.version = (line.version or 0) + 1
+
+    _run(db, apply)
     detail = _detail(db, user, _get(db, inventory_id))
     return next(x for x in detail.lines if x.product_id == product_id)
 

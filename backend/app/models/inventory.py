@@ -3,7 +3,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Date, DateTime, Enum, ForeignKey, Integer, Numeric, Text, func
+from sqlalchemy import BigInteger, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -54,5 +54,9 @@ class InventoryLine(Base):
     # Price snapshot taken on completion.
     unit_cost_base: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # why counted and expected differ (count reports, reply 221): an explanation only, never changes the stock
+    diff_reason: Mapped[str | None] = mapped_column(String(500))
+    diff_reason_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    diff_reason_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     inventory: Mapped[Inventory] = relationship(back_populates="lines")

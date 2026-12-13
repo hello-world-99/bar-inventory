@@ -267,6 +267,17 @@ export interface InventoryLine {
   diff_cost: string | null;
   /** daily count: start + in - today's POS file (reply 201); null without a file for the day */
   expected_pos_base?: string | null;
+  /** count reports (reply 221): why counted and expected differ */
+  diff_reason?: string | null;
+  diff_reason_by_name?: string | null;
+  diff_reason_at?: string | null;
+}
+
+/** A completed count as a report (reply 222) */
+export interface CountReport extends Inventory {
+  diff_count: number;
+  red_count: number;
+  missing_reason: number;
 }
 
 export interface Inventory {

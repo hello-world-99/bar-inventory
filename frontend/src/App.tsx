@@ -6,6 +6,7 @@ import { Layout } from "./components/Layout";
 import type { Permission } from "./lib/types";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DocumentsPage } from "./pages/documents/DocumentsPage";
+import { CountReportPage, CountReportsPage } from "./pages/inventory/CountReports";
 import { InventoryCountPage } from "./pages/inventory/InventoryCountPage";
 import { InventoryListPage } from "./pages/inventory/InventoryListPage";
 import { JournalPage } from "./pages/JournalPage";
@@ -55,7 +56,16 @@ export function App() {
           path="write-offs"
           element={
             <RequirePerm perm="manual_write_off">
-              <DocumentsPage key="write_off" type="write_off" />
+              <CountReportsPage />
+            </RequirePerm>
+          }
+        />
+        {/* "Write-offs" is "Count reports" now, the write-offs a tab of it (owner, replies 221/231) */}
+        <Route
+          path="write-offs/:id"
+          element={
+            <RequirePerm perm="manual_write_off">
+              <CountReportPage />
             </RequirePerm>
           }
         />

@@ -18,6 +18,7 @@
     "catalog": "Catalog",
     "admin": "Administration",
     "stocktake": "Inventory",
+    "countReports": "Count reports",
     "sales": "POS reports (Excel)",
     "posItems": "POS norms",
     "barMeasures": "Glasses & measures",
@@ -246,6 +247,40 @@
     "staff_use": "Staff use",
     "other": "Other",
     "sales": "Sales (POS)"
+  },
+  "reports": {
+    "tab": "Count reports",
+    "writeOffsTab": "Write-offs",
+    "title": "Count reports",
+    "explain": "Completed counts: what was expected, what was counted, the difference, and why.",
+    "empty": "No completed counts yet.",
+    "differences": "Differences",
+    "withoutReason": "Without a reason",
+    "noDiff": "No difference",
+    "diffCount_one": "{{count}} line",
+    "diffCount_other": "{{count}} lines",
+    "redCount_one": "{{count}} large",
+    "redCount_other": "{{count}} large",
+    "openCount": "Open the count",
+    "notCompleted": "This count is not completed: reasons are written once it is.",
+    "show": "Show",
+    "filter": {
+      "diff": "Lines with a difference",
+      "missing": "Differences without a reason",
+      "all": "All lines"
+    },
+    "diff": "Difference",
+    "reason": "Reason",
+    "reasonPlaceholder": "Why is it different?",
+    "reasonBy": "{{who}}, {{when}}",
+    "nothingToExplain": "Nothing to explain here.",
+    "quick": {
+      "spoilage": "Spoilage",
+      "breakage": "Breakage",
+      "staff": "Staff food / drinks",
+      "spill": "Spilled",
+      "countError": "Counting error"
+    }
   },
   "docs": {
     "newReceipt": "New delivery",
