@@ -265,6 +265,8 @@ export interface InventoryLine {
   diff_base: string | null;
   unit_cost_base: string | null;
   diff_cost: string | null;
+  /** daily count: start + in - today's POS file (reply 201); null without a file for the day */
+  expected_pos_base?: string | null;
 }
 
 export interface Inventory {
@@ -275,6 +277,8 @@ export interface Inventory {
   comment: string;
   /** the evening count of a kitchen (replies 184-188) */
   business_date?: string | null;
+  /** daily count: today's POS file — none / draft / done (reply 201) */
+  pos_status?: "none" | "draft" | "done" | null;
   started_at: string;
   started_by_name: string;
   closed_at: string | null;

@@ -360,6 +360,8 @@
     "allStatuses": "All statuses",
     "kindFull": "Count",
     "listHint": "Type the number in each row; Enter goes to the next row and saves. An empty row stays not counted.",
+    "expectedByPos": "Expected = start of the day + received − what today's POS file uses.",
+    "expectedNoPos": "No POS file for today yet: Expected is the book stock. Upload today's file to see the expected by sales.",
     "openMl": "Open bottle, ml (of {{size}})",
     "fullPacks": "Full packs",
     "openG": "Open pack, g (of {{size}})",

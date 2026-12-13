@@ -323,7 +323,14 @@ export function InventoryCountPage() {
   const editable = inv?.status === "in_progress" && can("inventory_count");
   const lines = useMemo(() => {
     const s = search.trim().toLowerCase();
-    return (inv?.lines ?? []).filter((l) => {
+    // a daily count with today's POS file: Expected = start + in - the file's usage, the difference against it (reply 201);
+    // completing still sets the stock to what was counted
+    const shown = (inv?.lines ?? []).map((l) =>
+      l.expected_pos_base == null
+        ? l
+        : { ...l, expected_base: l.expected_pos_base, diff_base: l.counted_base === null ? null : new Big(l.counted_base).minus(l.expected_pos_base).toString() },
+    );
+    return shown.filter((l) => {
       if (s && !l.product_name.toLowerCase().includes(s) && !l.product_sku.toLowerCase().includes(s)) return false;
       if (filter === "todo") return l.counted_base === null;
       if (filter === "diff") return l.diff_base !== null && !new Big(l.diff_base).eq(0);
@@ -394,6 +401,11 @@ export function InventoryCountPage() {
       {editable && <p className="-mt-2 mb-4 text-xs text-zinc-500">{t("inventory.addHint")}</p>}
 
       {editable && <p className="mb-2 text-xs text-zinc-500">{t("inventory.listHint")}</p>}
+      {inv.business_date && !inv.blind && inv.pos_status && (
+        <p className={cn("mb-2 text-xs", inv.pos_status === "none" ? "text-amber-700" : "text-zinc-500")}>
+          {t(inv.pos_status === "none" ? "inventory.expectedNoPos" : "inventory.expectedByPos")}
+        </p>
+      )}
       <Card className="divide-y divide-zinc-100 p-0">
         <div className="hidden grid-cols-[minmax(0,1fr)_6.5rem_11.5rem_9rem] gap-x-3 px-3 py-2 text-xs font-medium text-zinc-500 sm:grid">
           <span>{t("daily.product")}</span>

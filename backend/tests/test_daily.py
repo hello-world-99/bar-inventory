@@ -45,6 +45,7 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
     assert r.status_code == 422 and r.json()["detail"]["code"] == "not_a_kitchen"
     inv = count_and_complete(client, staff_h, loc, {fish: 15})
     assert inv["business_date"] == day.isoformat()
+    assert inv["pos_status"] == "none" and all(x["expected_pos_base"] is None for x in inv["lines"])  # no file yet
     lines = {x["product_id"] for x in inv["lines"]}
     assert {kitchen["KIT-FRIES"], kitchen["KIT-WINGS"]} <= lines  # the kitchen norms are on the list, not only the shelf
     r = client.post(f"{P}/daily-counts", json={"location_id": loc}, headers=staff_h)
@@ -64,11 +65,19 @@ def test_daily_count_compares_fact_with_the_pos_file(client, db, engine, admin_h
     f = next(i for i in report(client, staff_h, loc)["items"] if i["product_id"] == fish)
     assert (Decimal(f["ideal_base"]), Decimal(f["diff_base"]), f["red"]) == (4, 1, True)
     assert report(client, staff_h, loc)["pos_status"] == "draft"
+    # the count shows the expected by today's file (reply 201): start + in - the file's usage, draft or done
+    def by_pos():
+        d = client.get(f"{P}/inventories/{inv['id']}", headers=staff_h).json()
+        return d["pos_status"], {x["product_id"]: x["expected_pos_base"] for x in d["lines"]}
+    status, exp = by_pos()
+    assert status == "draft" and Decimal(exp[fish]) == 20 - 4
+    assert Decimal(exp[kitchen["KIT-FRIES"]]) == FULL_STOCK["KIT-FRIES"] - 2025  # not counted: in up to now
     assert post(client, staff_h, imp, acknowledge_unmapped=True).status_code == 200
     assert balance(db, fish, loc) == 15  # counted after the sales: covered, not written off twice
     rep = report(client, staff_h, loc)
     f = next(i for i in rep["items"] if i["product_id"] == fish)
     assert rep["pos_status"] == "done" and Decimal(f["ideal_base"]) == 4 and f["red"]
+    assert by_pos()[0] == "done" and Decimal(by_pos()[1][fish]) == 16  # the write-off is dated at the day start: not twice
     fries = next(i for i in rep["items"] if i["product_id"] == kitchen["KIT-FRIES"])  # on the list, not counted
     assert fries["end_base"] is None and fries["fact_base"] is None and fries["diff_base"] is None
     assert balance(db, kitchen["KIT-FRIES"], loc) == FULL_STOCK["KIT-FRIES"] - 2025  # not zeroed; written off by the POS day
