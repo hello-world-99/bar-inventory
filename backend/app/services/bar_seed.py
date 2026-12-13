@@ -19,7 +19,7 @@ MEASURES = [
     ("oz", "oz", "measure", "ml", 30),  # owner: 1 oz = 30 ml
     ("dash", "dash", "measure", "ml", 1),  # owner: 1 dash = 1 ml (reply 245)
     ("tsp", "tsp", "measure", "g", 4),
-    ("little", "little (Martini extra dry)", "measure", "ml", None),
+    ("little", "little (Martini extra dry)", "measure", "ml", 10),  # owner: a third of an oz (reply 250)
     ("float", "float (red wine)", "measure", "ml", 15),  # owner: half an oz (reply 247)
     ("layer", "layer (grenadine)", "measure", "ml", 15),  # owner: half an oz (reply 247)
 ]
