@@ -329,3 +329,14 @@ def test_archive_hides_a_site_with_history_and_restore_brings_it_back(client, ad
     assert r.status_code == 200 and r.json()["is_active"]
     assert sorted(p["kind"] for p in r.json()["places"] if p["is_active"]) == ["bar", "kitchen"]
     assert [s["name"] for s in client.get(f"{P}/sites", headers=staff_h).json()] == ["HQ", "C2"]
+
+
+def test_a_delivery_goes_to_one_site(client, admin_h, kitchen):
+    """The delivery form picks a site and puts each product into its bar or kitchen (owner, reply 225): lines of one
+    delivery never go to two sites."""
+    c2 = site(client, admin_h, "C2")
+    line = lambda loc: {"product_id": kitchen["KIT-FISH"], "location_id": loc, "qty": "1"}  # noqa: E731
+    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(kitchen["loc"]), line(c2["bar"])]}, headers=admin_h)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "mixed_sites"
+    r = client.post(f"{P}/receipts", json={"id": str(uuid.uuid4()), "lines": [line(kitchen["loc"]), line(kitchen["bar"])]}, headers=admin_h)
+    assert r.status_code == 201, r.text  # the bar and the kitchen of one site

@@ -315,7 +315,9 @@ def post_receipt(db: Session, user: User, body: ReceiptIn, req_hash: str) -> Sto
     now = db_now(db)
     doc_date = body.doc_date or now
     check_date_bounds(doc_date, now)
-    _check_locations(db, (line.location_id for line in body.lines))
+    places = _check_locations(db, (line.location_id for line in body.lines))
+    if len({loc.site_id for loc in places.values()}) > 1:  # a delivery goes to one site (owner, reply 225)
+        raise error(422, "All lines of a delivery go to the same location", "mixed_sites")
     priced = any(line.unit_price is not None for line in body.lines)
     rate = usd_rate(db) if body.price_currency == "USD" and priced else None
     products = _lock_products(db, (line.product_id for line in body.lines), exclusive=True)

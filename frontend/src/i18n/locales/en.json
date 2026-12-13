@@ -262,6 +262,9 @@
     "comment": "Comment",
     "lines": "Items",
     "location": "Location",
+    "deliverTo": "Deliver to",
+    "deliverToHint": "Each product goes to the bar or the kitchen by itself; tap the other one in its row to change it.",
+    "pickPlace": "Choose the bar or the kitchen for this product.",
     "qty": "Quantity",
     "unitPrice": "Price per unit",
     "addLine": "Add item",
@@ -288,6 +291,7 @@
       "dateFuture": "The date cannot be in the future.",
       "product": "Choose a product in every item.",
       "location": "Choose a location in every item.",
+      "site": "Choose where the delivery goes.",
       "qty": "Enter a positive quantity in every item.",
       "reason": "Choose a reason.",
       "fromTo": "Choose both locations."

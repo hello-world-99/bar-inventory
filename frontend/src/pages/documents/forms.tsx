@@ -4,13 +4,14 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BalanceText } from "@/components/BalanceText";
-import { LocationSelect, ProductPicker, QtyField, useActiveLocations, useActiveProducts } from "@/components/pickers";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { LocationSelect, ProductPicker, QtyField, useActiveLocations, useActiveProducts, useSites } from "@/components/pickers";
+import { Alert, Button, cn, Field, Input, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useAppSettings, useQty } from "@/lib/format";
 import { nowLocalIn, zonedLocalToIso } from "@/lib/tz";
 import { WRITE_OFF_REASONS, type Location, type Product, type StockDocument, type StockRow, type WriteOffReason } from "@/lib/types";
+import { receiptPlace, type SitePlaces } from "@/lib/receiptPlace";
 import { toBase, type Unit } from "@/lib/units";
 import { uuidv4 } from "@/lib/uuid";
 import { DateTimeInput } from "@/components/DateInputs";
@@ -22,6 +23,8 @@ interface Line {
   location_id: number | null;
   qty: string;
   qty_unit: Unit | null;
+  /** deliveries: bar or kitchen picked by hand (else chosen by the product, reply 225) */
+  place?: "bar" | "kitchen";
 }
 
 const newLine = (location_id: number | null = null): Line => ({ key: uuidv4(), product_id: null, location_id, qty: "", qty_unit: null });
@@ -148,9 +151,11 @@ interface Move {
   sign: 1 | -1;
 }
 
-function LineRow({ line, products, locations, showLocation, onChange, onRemove, stockHint, moves = [] }: {
+function LineRow({ line, products, locations, showLocation, onChange, onRemove, stockHint, moves = [], locationNode }: {
   line: Line; products: Product[]; locations: Location[]; showLocation: boolean;
   onChange: (l: Line) => void; onRemove?: () => void; stockHint?: ReactNode; moves?: Move[];
+  /** instead of the list of all places (deliveries: bar | kitchen of the chosen site) */
+  locationNode?: ReactNode;
 }) {
   const { t } = useTranslation();
   const p = products.find((x) => x.id === line.product_id) ?? null;
@@ -169,7 +174,7 @@ function LineRow({ line, products, locations, showLocation, onChange, onRemove, 
       </div>
       {showLocation && (
         <div className="sm:col-span-3">
-          <LocationSelect locations={locations} value={line.location_id} onChange={(id) => onChange({ ...line, location_id: id })} />
+          {locationNode ?? <LocationSelect locations={locations} value={line.location_id} onChange={(id) => onChange({ ...line, location_id: id })} />}
         </div>
       )}
       <div className={showLocation ? "sm:col-span-3" : "sm:col-span-4"}>
@@ -232,18 +237,64 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
   const [localErr, setLocalErr] = useState<string | null>(null);
   const { m, needsBackdate } = useDocSubmit("/receipts", onDone);
   const tz = useTimeZone();
-
+  // the delivery goes to a site (HQ, C2) and each product to its bar or kitchen by itself (owner, reply 225), or to
+  // a place outside the sites as before
+  const sites = useSites().data ?? [];
+  const outside = locations.filter((l) => l.site_id === null);
+  const [dest, setDest] = useState("");
+  const only = sites.length === 1 && outside.length === 0 ? `s:${sites[0].id}` : "";
+  const target = dest || only;
+  const siteId = target.startsWith("s:") ? Number(target.slice(2)) : null;
+  const placeId = target.startsWith("l:") ? Number(target.slice(2)) : null;
+  const places: SitePlaces = {
+    bar: locations.find((l) => l.site_id === siteId && l.kind === "bar")?.id ?? null,
+    kitchen: locations.find((l) => l.site_id === siteId && l.kind === "kitchen")?.id ?? null,
+  };
+  const stock = useStockMap();
+  const held = (pid: number) => Array.from(stock.values()).filter((r) => r.product_id === pid);
+  const whereTo = (l: Line): number | null => {
+    if (placeId !== null) return placeId;
+    if (siteId === null) return null;
+    if (l.place) return places[l.place];
+    const p = products.find((x) => x.id === l.product_id);
+    return p ? receiptPlace(p.category_code, places, held(p.id)) : null;
+  };
+  const resolved = lines.map((l) => ({ ...l, location_id: whereTo(l) }));
 
   function send(confirm = false) {
-    const err = dateError(date, tz, t) ?? validate(lines, true, t);
+    const err = dateError(date, tz, t) ?? (target ? null : t("docs.errors.site")) ?? validate(resolved, true, t);
     setLocalErr(err);
     if (err) return;
     m.mutate({
       supplier: supplier || null, invoice_no: invoice || null, comment, doc_date: isoOrUndefined(date, tz), confirm_backdate: confirm,
       // no prices in receipts (owner, reply 59): the server uses the product's price as the cost
-      lines: lines.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
+      lines: resolved.map((l) => ({ product_id: l.product_id, location_id: l.location_id, qty: l.qty, qty_unit: l.qty_unit })),
     });
   }
+  const placeToggle = (l: Line, i: number) => {
+    if (siteId === null) return <div className="pt-2 text-sm text-zinc-500">{locations.find((x) => x.id === placeId)?.name ?? ""}</div>;
+    const at = whereTo(l);
+    return (
+      <div className="space-y-1">
+        <div className="inline-flex rounded-lg border border-zinc-300 p-0.5" role="group" aria-label={t("docs.location")}>
+          {(["bar", "kitchen"] as const).map((k) =>
+            places[k] === null ? null : (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={at === places[k]}
+                onClick={() => update(i, { ...l, place: k })}
+                className={cn("min-h-9 rounded-md px-3 text-sm", at === places[k] ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100")}
+              >
+                {t(`sites.kinds.${k}`)}
+              </button>
+            ),
+          )}
+        </div>
+        {l.product_id && at === null && <p className="text-xs text-amber-700">{t("docs.pickPlace")}</p>}
+      </div>
+    );
+  };
 
   return (
     <form onSubmit={(e: FormEvent) => (e.preventDefault(), send())} className="space-y-5">
@@ -255,11 +306,36 @@ export function ReceiptForm({ onDone, onCancel }: { onDone: (d: StockDocument) =
         <Field label={t("docs.invoice")}>
           <Input value={invoice} onChange={(e) => setInvoice(e.target.value)} maxLength={64} />
         </Field>
+        <Field label={t("docs.deliverTo")} hint={siteId !== null ? t("docs.deliverToHint") : undefined}>
+          <Select value={target} onChange={(e) => setDest(e.target.value)}>
+            {!target && <option value="">{t("common.select")}</option>}
+            {sites.map((s) => (
+              <option key={s.id} value={`s:${s.id}`}>
+                {s.name}
+              </option>
+            ))}
+            {outside.map((l) => (
+              <option key={l.id} value={`l:${l.id}`}>
+                {l.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
       </DocHeader>
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t("docs.lines")}</h3>
         {lines.map((l, i) => (
-          <LineRow key={l.key} moves={[{ location_id: l.location_id, sign: 1 }]} line={l} products={products} locations={locations} showLocation onChange={(x) => update(i, x)} onRemove={lines.length > 1 ? () => remove(i) : undefined} />
+          <LineRow
+            key={l.key}
+            moves={[{ location_id: resolved[i].location_id, sign: 1 }]}
+            line={l}
+            products={products}
+            locations={locations}
+            showLocation={!!target}
+            locationNode={placeToggle(l, i)}
+            onChange={(x) => update(i, x.product_id !== l.product_id ? { ...x, place: undefined } : x)}
+            onRemove={lines.length > 1 ? () => remove(i) : undefined}
+          />
         ))}
         <div className="flex items-center justify-between">
           <Button variant="ghost" onClick={add}>
