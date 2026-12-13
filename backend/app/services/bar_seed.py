@@ -17,7 +17,7 @@ MEASURES = [
     ("bomb_glass_lower", "Bomb glass, to the lower line", "glass", "ml", None),
     ("guinness_glass", "Small Guinness glass", "glass", "ml", None),
     ("oz", "oz", "measure", "ml", 30),  # owner: 1 oz = 30 ml
-    ("dash", "dash", "measure", "ml", None),
+    ("dash", "dash", "measure", "ml", 1),  # owner: 1 dash = 1 ml (reply 245)
     ("tsp", "tsp", "measure", "g", 4),
     ("little", "little (Martini extra dry)", "measure", "ml", None),
     ("float", "float (red wine)", "measure", "ml", None),
