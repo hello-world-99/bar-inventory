@@ -43,13 +43,19 @@ const sections: { key: string; items: NavItem[] }[] = [
     ],
   },
   {
+    // counts and the POS (Excel) reports they are compared with, one group (owner, reply 209); addresses unchanged
+    key: "stocktake",
+    items: [
+      { to: "/inventory", key: "inventory", icon: ClipboardCheck },
+      { to: "/sales", key: "sales", icon: Receipt },
+    ],
+  },
+  {
     key: "operations",
     items: [
       { to: "/deliveries", key: "receipts", icon: PackagePlus },
       { to: "/write-offs", key: "writeOffs", icon: PackageMinus, perm: "manual_write_off" },
       { to: "/transfers", key: "transfers", icon: ArrowLeftRight },
-      { to: "/inventory", key: "inventory", icon: ClipboardCheck },
-      { to: "/sales", key: "sales", icon: Receipt },
       { to: "/journal", key: "journal", icon: BookOpen },
     ],
   },
