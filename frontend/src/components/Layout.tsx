@@ -46,8 +46,8 @@ const sections: { key: string; items: NavItem[] }[] = [
     // counts and the POS (Excel) reports they are compared with, one group (owner, reply 209); addresses unchanged
     key: "stocktake",
     items: [
+      { to: "/sales", key: "sales", icon: Receipt }, // upload the Excel first, then count: Expected comes from it
       { to: "/inventory", key: "inventory", icon: ClipboardCheck },
-      { to: "/sales", key: "sales", icon: Receipt },
     ],
   },
   {

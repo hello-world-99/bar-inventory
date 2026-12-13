@@ -17,8 +17,8 @@
     "operations": "Operations",
     "catalog": "Catalog",
     "admin": "Administration",
-    "stocktake": "Stocktake",
-    "sales": "POS sales reports",
+    "stocktake": "Inventory",
+    "sales": "POS reports (Excel)",
     "posItems": "POS norms",
     "barMeasures": "Glasses & measures",
     "storage": "Stock"
@@ -386,7 +386,7 @@
       "diff": "With discrepancies"
     },
     "pendingSalesTitle": "POS sales not written off yet",
-    "pendingSales": "No POS report has been written off at this location for: {{days}}. Upload them on the Sales (POS) page before completing, otherwise those sales show up as a shortage.",
+    "pendingSales": "No POS report has been written off at this location for: {{days}}. Upload them on the POS reports (Excel) page before completing, otherwise those sales show up as a shortage.",
     "pendingSalesMore": " (and {{count}} more days)"
   },
   "sales": {
