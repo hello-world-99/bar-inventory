@@ -18,7 +18,7 @@ PRODUCTS = [
     ("KIT-WINGS", "Chicken wings", "kg", "g", 1000),
     ("KIT-FISH", "Fish (portion)", "pcs", "pcs", 1),
     ("KIT-PHILLY-MEAT", "Philly steak meat", "pack", "g", 200),  # packs of 200 g, converted to grams (reply 37)
-    ("KIT-BURGER-MEAT", "Burger meat", "pack", "g", 200),
+    ("KIT-BURGER-MEAT", "Burger meat", "pack", "g", 100),  # packs of 100 g (owner, reply 223; 0016)
     ("KIT-PHILLY-BUN", "Philly bun", "pcs", "pcs", 1),
     ("KIT-BURGER-BUN", "Burger bun", "pcs", "pcs", 1),
 ]
@@ -32,7 +32,7 @@ NORMS = [
     ("001781", "Half Wings", [("KIT-WINGS", 200)]),
     ("001981", "Philly", [("KIT-PHILLY-MEAT", 200), ("KIT-PHILLY-BUN", 1)]),  # no fries (owner, reply 32); 200 g = 1 pack
 ]
-# The burger (175 g fries + 200 g burger meat + 1 burger bun) is not seeded: its POS code is unknown yet.
+# The burger (175 g fries + 100 g burger meat = 1 pack + 1 burger bun) is not seeded: its POS code is unknown yet.
 
 BASE_OF_SKU = {sku: base for sku, _, _, base, _ in PRODUCTS}
 
@@ -51,6 +51,8 @@ def seed(conn: Connection) -> None:
                 {"n": name, "s": sku, "c": cat, "u": unit, "b": base, "z": size},
             )
 
+    has_station = conn.scalar(text(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'pos_items' AND column_name = 'station'"))
     for code, pos_name, components in NORMS:
         if conn.scalar(text("SELECT 1 FROM pos_items WHERE code = :c"), {"c": code}):
             continue
@@ -66,6 +68,8 @@ def seed(conn: Connection) -> None:
                 break
             rows.append((p[0], Decimal(qty)))
         item = conn.scalar(text("INSERT INTO pos_items (code, name) VALUES (:c, :n) RETURNING id"), {"c": code, "n": pos_name})
+        if has_station:  # a later schema (0013+): these are kitchen dishes whatever the default station (0015: bar)
+            conn.execute(text("UPDATE pos_items SET station = 'kitchen' WHERE id = :i"), {"i": item})
         for product_id, qty in rows or []:
             conn.execute(
                 text("INSERT INTO pos_item_components (pos_item_id, product_id, qty_base) VALUES (:i, :p, :q)"),

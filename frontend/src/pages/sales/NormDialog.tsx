@@ -11,6 +11,7 @@ import { errorMessage } from "@/lib/errors";
 import { useQty } from "@/lib/format";
 import type { Measure, NormLine, PosItem, PosStation, Premix, Product, RecipeOffer } from "@/lib/types";
 import { baseQtyUnit, baseUnitInfo, inputUnits, plain, type Unit, type UnitInfo } from "@/lib/units";
+import { stationByParts } from "@/lib/station";
 import { uuidv4 } from "@/lib/uuid";
 
 /**
@@ -80,14 +81,26 @@ export function NormDialog({ item, onClose }: { item: Pick<PosItem, "id" | "code
   const premixes = usePremixes().data ?? [];
   // a report knows only id/code/name: the station comes from the POS items list then
   const known = useQuery({ queryKey: ["pos-items"], queryFn: () => api<PosItem[]>("/pos-items"), enabled: item.station === undefined });
-  const [picked, setStation] = useState<PosStation | null>(item.station ?? null);
-  const station: PosStation = picked ?? known.data?.find((x) => x.id === item.id)?.station ?? "kitchen";
-  const skip = station === "skip";
+  const [picked, setStation] = useState<PosStation | null>(null); // chosen in this dialog
   const [rows, setRows] = useState<Row[]>(() =>
     item.lines?.length
       ? item.lines.map(rowFromLine)
       : (item.components ?? []).map((c) => ({ key: uuidv4(), kind: "product", product_id: c.product_id, premix_id: null, qty: plain(new Big(c.qty_base)), unit: baseQtyUnit(c) })),
   );
+  const current = known.data?.find((x) => x.id === item.id);
+  const hadNorm = !!(item.components?.length || current?.components.length);
+  // an item getting its first norm: the station follows what it is made of until one is picked (replies 216-218)
+  const suggested = stationByParts(
+    rows
+      .filter((r) => r.product_id || r.premix_id)
+      .map((r) => ({
+        categoryCode: products.find((p) => p.id === r.product_id)?.category_code,
+        premix: r.kind === "premix",
+        measure: r.unit.startsWith("m:"),
+      })),
+  );
+  const station: PosStation = picked ?? (!hadNorm && suggested ? suggested : (item.station ?? current?.station ?? "bar"));
+  const skip = station === "skip";
   const save = useMutation({
     mutationFn: () =>
       api<PosItem>(`/pos-items/${item.id}`, {

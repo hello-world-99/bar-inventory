@@ -457,6 +457,7 @@
     "posItemsExplain": "Every item ever seen in a POS report. New items appear here after the first upload.",
     "norm": "Norm (per sold unit)",
     "noNorm": "No norm",
+    "stationMismatch": "Check station: the norm looks like the other place",
     "noPosItems": "No POS items yet: upload a POS report first.",
     "countedBy": "Not written off: counted by inventory #{{id}} on {{at}}",
     "willBeSkipped": "Will be skipped: inventory #{{id}} counted it on {{at}}, after these sales",

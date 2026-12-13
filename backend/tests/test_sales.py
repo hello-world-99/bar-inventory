@@ -233,9 +233,12 @@ def test_skip_and_norm_editing(client, admin_h, staff_h, manager_h, kitchen):
     burger = {"components": [{"product_id": kitchen["KIT-FRIES"], "qty": "175", "qty_unit": "g"},
                              {"product_id": kitchen["KIT-BURGER-MEAT"], "qty": "1", "qty_unit": "pack"}, {"product_id": kitchen["KIT-BURGER-BUN"], "qty": "1"}]}
     assert client.put(f"{P}/pos-items/{jager}", json=burger, headers=staff_h).status_code == 403
-    r = client.put(f"{P}/pos-items/{jager}", json=burger, headers=manager_h)  # managers edit norms (reply 110)
+    # an item first seen in a report is a bar item by default (0015, replies 216-218); a dish is set to the kitchen
+    assert next(i for i in client.get(f"{P}/pos-items", headers=admin_h).json() if i["id"] == jager)["station"] == "bar"
+    assert next(i for i in client.get(f"{P}/pos-items", headers=admin_h).json() if i["code"] == "001783")["station"] == "kitchen"  # seeded fries
+    r = client.put(f"{P}/pos-items/{jager}", json={**burger, "station": "kitchen"}, headers=manager_h)  # managers edit norms (reply 110)
     assert r.status_code == 200, r.text
-    assert {c["product_sku"]: Decimal(c["qty_base"]) for c in r.json()["components"]} == {"KIT-FRIES": 175, "KIT-BURGER-MEAT": 200, "KIT-BURGER-BUN": 1}
+    assert {c["product_sku"]: Decimal(c["qty_base"]) for c in r.json()["components"]} == {"KIT-FRIES": 175, "KIT-BURGER-MEAT": 100, "KIT-BURGER-BUN": 1}
     # 23 Jagerbombs "as burgers": the draft follows the current norms
     rep = client.get(f"{P}/sales-imports/{rep['id']}", headers=admin_h).json()
     assert by_sku(rep)["KIT-FRIES"] == 2025 + 23 * 175 and by_sku(rep)["KIT-BURGER-BUN"] == 23

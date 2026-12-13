@@ -31,8 +31,9 @@ class PosItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(128))  # as last seen in a POS report
-    # the bar or the kitchen of the report's site; skip: hidden from the "no norm" list
-    station: Mapped[PosStation] = mapped_column(Enum(PosStation, name="pos_station"), default=PosStation.kitchen)
+    # the bar or the kitchen of the report's site; skip: hidden from the "no norm" list. New items from a report are
+    # bar items (mostly drinks; migration 0015, replies 216-218)
+    station: Mapped[PosStation] = mapped_column(Enum(PosStation, name="pos_station"), default=PosStation.bar, server_default="bar")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     components: Mapped[list["PosItemComponent"]] = relationship(
