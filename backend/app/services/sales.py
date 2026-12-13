@@ -75,10 +75,14 @@ def day_start(db: Session, d: date) -> datetime:
     return datetime.combine(d, start, tz)
 
 
-def current_business_day(db: Session) -> date:
+def business_day_of(db: Session, moment: datetime) -> date:
     tz, start = _day_settings(db)
-    local = posting.db_now(db).astimezone(tz)
+    local = moment.astimezone(tz)
     return local.date() - timedelta(days=1) if local.time() < start else local.date()
+
+
+def current_business_day(db: Session) -> date:
+    return business_day_of(db, posting.db_now(db))
 
 
 def default_sales_date(db: Session) -> date:

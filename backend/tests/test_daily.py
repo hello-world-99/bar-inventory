@@ -125,5 +125,14 @@ def test_any_kitchen_count_lists_all_its_positions(client, admin_h, staff_h, kit
     lines = {x["product_id"] for x in r.json()["lines"]}
     assert {kitchen["KIT-FISH"], kitchen["KIT-FRIES"], kitchen["KIT-WINGS"], kitchen["KIT-PHILLY-BUN"]} <= lines
     assert r.json()["business_date"] is None  # an ordinary count, not the evening one
+    # its Expected follows the POS file of the business day it was started in too (reply 206)
+    inv, day = r.json(), today(client, staff_h)
+    assert (inv["pos_status"], inv["pos_day"]) == ("none", day.isoformat())
+    assert all(x["expected_pos_base"] is None for x in inv["lines"])
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    upload(client, staff_h, day=day)
+    d = client.get(f"{P}/inventories/{inv['id']}", headers=staff_h).json()
+    exp = {x["product_id"]: x["expected_pos_base"] for x in d["lines"]}
+    assert d["pos_status"] == "draft" and Decimal(exp[kitchen["KIT-FISH"]]) == 2 + FULL_STOCK["KIT-FISH"] - 4
     bar = client.post(f"{P}/inventories", json={"location_id": kitchen["bar"]}, headers=staff_h).json()
-    assert bar["lines"] == []  # the bar keeps its shelf only
+    assert bar["lines"] == [] and bar["pos_status"] is None  # the bar keeps its shelf only; no POS expected

@@ -265,8 +265,8 @@ function CompleteDialog({ inv, onClose }: { inv: Inventory; onClose: () => void 
             </p>
           </div>
         )}
-        {daily && inv.pos_status === "none" && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">{t("inventory.expectedNoPos", { day: inv.business_date })}</div>
+        {inv.pos_status === "none" && !inv.blind && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">{t("inventory.expectedNoPos", { day: inv.pos_day })}</div>
         )}
         {uncounted > 0 && !daily && (
           <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
@@ -326,14 +326,14 @@ export function InventoryCountPage() {
 
   const inv = q.data;
   const editable = inv?.status === "in_progress" && can("inventory_count");
-  const noReport = !!inv?.business_date && !inv.blind && inv.pos_status === "none"; // today's Excel not uploaded (reply 203)
+  const noReport = !!inv && !inv.blind && inv.pos_status === "none"; // today's Excel not uploaded (reply 203)
   const lines = useMemo(() => {
     const s = search.trim().toLowerCase();
-    // a daily count: Expected = start + in - what today's POS file uses, the difference against it (reply 201); without
+    // a kitchen count (any, reply 206): Expected = start + in - what today's POS file uses, the difference against it (reply 201); without
     // the file neither is shown, not the book stock (owner, reply 203; reviewer, 204). Completing still sets the stock
     // to what was counted.
     const shown = (inv?.lines ?? []).map((l) =>
-      !inv?.business_date
+      !inv?.pos_status
         ? l
         : {
             ...l,
@@ -412,9 +412,9 @@ export function InventoryCountPage() {
       {editable && <p className="-mt-2 mb-4 text-xs text-zinc-500">{t("inventory.addHint")}</p>}
 
       {editable && <p className="mb-2 text-xs text-zinc-500">{t("inventory.listHint")}</p>}
-      {inv.business_date && !inv.blind && inv.pos_status && (
+      {!inv.blind && inv.pos_status && (
         <p className={cn("mb-2 text-xs", noReport ? "font-medium text-amber-700" : "text-zinc-500")}>
-          {t(noReport ? "inventory.expectedNoPos" : "inventory.expectedByPos", { day: inv.business_date })}
+          {t(noReport ? "inventory.expectedNoPos" : "inventory.expectedByPos", { day: inv.pos_day })}
         </p>
       )}
       <Card className="divide-y divide-zinc-100 p-0">

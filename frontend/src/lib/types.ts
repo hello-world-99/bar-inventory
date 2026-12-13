@@ -277,8 +277,9 @@ export interface Inventory {
   comment: string;
   /** the evening count of a kitchen (replies 184-188) */
   business_date?: string | null;
-  /** daily count: today's POS file — none / draft / done (reply 201) */
+  /** kitchen count: the POS file of its business day — none / draft / done (replies 201, 206) */
   pos_status?: "none" | "draft" | "done" | null;
+  pos_day?: string | null;
   started_at: string;
   started_by_name: string;
   closed_at: string | null;

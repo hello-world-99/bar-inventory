@@ -146,24 +146,30 @@ def _start_inflow(db: Session, pid: int, loc: Location, day_start: datetime, bef
     return _book_before(db, pid, loc.id, day_start), _inflow(db, pid, loc.id, day_start, until, inclusive_start=True)
 
 
-def pos_expected(db: Session, inv: Inventory) -> tuple[str, dict[int, Decimal]]:
-    """Expected of a daily count by today's POS file (owner, reply 201: "the expected value from today's Excel report"):
-    start + in - what the file uses, per line (up to its count, or up to now while not counted). Display only: completing
-    the count still sets the stock to what was counted. Status "none" (no file yet) gives no values."""
-    loc, site = kitchen(db, inv.location_id)
-    pos, ideal = _pos(db, site, loc, inv.business_date)
+def pos_expected(db: Session, inv: Inventory) -> tuple[str, date, dict[int, Decimal]] | None:
+    """Expected of a kitchen count by the POS file of its business day (owner, reply 201: "the expected value from
+    today's Excel report"; reply 206: any count of a kitchen, not only the evening one). The day is the count's
+    business_date, else the business day it was started in. Per line: start + in - what the file uses (in up to its
+    count, or up to now while not counted). Display only: completing still sets the stock to what was counted.
+    None for a place that is not a kitchen of a site; status "none" (no file yet) gives no values."""
+    loc = db.get(Location, inv.location_id)
+    site = db.get(Site, loc.site_id) if loc is not None and loc.site_id is not None else None
+    if loc is None or site is None or loc.kind != LocationKind.kitchen:
+        return None
+    day = inv.business_date or sales.business_day_of(db, inv.started_at)
+    pos, ideal = _pos(db, site, loc, day)
     if pos is None:
-        return "none", {}
-    prev = _previous(db, loc.id, inv.business_date)
+        return "none", day, {}
+    prev = _previous(db, loc.id, day)
     prev_lines = {x.product_id: x for x in (prev.lines if prev is not None else []) if x.counted_base is not None}
-    day_start = sales.day_start(db, inv.business_date)
+    day_start = sales.day_start(db, day)
     now = db_now(db)
     out: dict[int, Decimal] = {}
     for line in inv.lines:
         until = line.counted_at if line.counted_base is not None and line.counted_at is not None else now
         start, inflow = _start_inflow(db, line.product_id, loc, day_start, prev_lines.get(line.product_id), until)
         out[line.product_id] = (start + inflow - ideal.get(line.product_id, Decimal(0))).quantize(QTY_QUANT)
-    return ("draft" if pos.status == SalesImportStatus.draft else "done"), out
+    return ("draft" if pos.status == SalesImportStatus.draft else "done"), day, out
 
 
 def report(db: Session, location_id: int, day: date) -> Report:

@@ -84,7 +84,7 @@ class LineOut(BaseModel):
     diff_base: Decimal | None
     unit_cost_base: Decimal | None
     diff_cost: Decimal | None  # unrounded
-    # daily count: start + in - today's POS file (reply 201); null without a file for the day, or blind
+    # kitchen count: start + in - the POS file of its day (replies 201, 206); null without a file, or blind
     expected_pos_base: Decimal | None = None
 
 
@@ -95,7 +95,8 @@ class InventoryOut(BaseModel):
     status: InventoryStatus
     comment: str
     business_date: date | None = None  # the evening count of a kitchen (replies 184-188)
-    pos_status: str | None = None  # daily count: none / draft / done — today's POS file (reply 201)
+    pos_status: str | None = None  # kitchen count: none / draft / done — the POS file of its day (replies 201, 206)
+    pos_day: date | None = None  # that business day
     started_at: datetime
     started_by_name: str
     closed_at: datetime | None  # completion or cancellation time, see status
@@ -144,9 +145,9 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
         .order_by(func.lower(Product.name))
     ).all()
 
-    pos_status, by_pos = None, {}
-    if with_lines and inv.business_date is not None:
-        pos_status, by_pos = daily.pos_expected(db, inv)
+    pos_status, pos_day, by_pos = None, None, {}
+    if with_lines and (got := daily.pos_expected(db, inv)) is not None:
+        pos_status, pos_day, by_pos = got
     lines: list[LineOut] = []
     surplus = shortage = Decimal(0)
     for line, p, c, counter_name, balance in rows:
@@ -178,7 +179,7 @@ def _detail(db: Session, user: User, inv: Inventory, with_lines: bool = True) ->
         )
     return InventoryDetail(
         id=inv.id, location_id=inv.location_id, location_name=loc_name, status=inv.status, comment=inv.comment,
-        business_date=inv.business_date, pos_status=pos_status, started_at=inv.started_at, started_by_name=start_name, closed_at=inv.completed_at, closed_by_name=close_name,
+        business_date=inv.business_date, pos_status=pos_status, pos_day=pos_day, started_at=inv.started_at, started_by_name=start_name, closed_at=inv.completed_at, closed_by_name=close_name,
         adjustment_document_id=str(inv.adjustment_document_id) if inv.adjustment_document_id else None,
         line_count=len(lines), counted_count=sum(1 for x in lines if x.counted_base is not None), blind=blind,
         surplus_cost=None if blind else surplus, shortage_cost=None if blind else shortage,
