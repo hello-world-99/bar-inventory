@@ -143,7 +143,7 @@ def test_a_norm_needs_known_amounts_and_matching_units(client, admin_h, bar):
     def put(*lines):
         return client.put(f"{P}/pos-items/{amf_id}", json={"lines": list(lines)}, headers=admin_h)
 
-    r = put({"product_id": bar["coke"], "qty": "1", "measure_id": bar["m"]["cinder_glass"]})  # no amount yet
+    r = put({"product_id": bar["coke"], "qty": "1", "measure_id": bar["m"]["copper_cup"]})  # no amount yet (the cinder glass has 100 ml now)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "measure_unknown"
     r = put({"premix_id": bar["mix"], "qty": "60", "qty_unit": "ml"})  # no bottles yet
     assert r.status_code == 422 and r.json()["detail"]["code"] == "premix_empty"

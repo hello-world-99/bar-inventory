@@ -8,14 +8,14 @@ from sqlalchemy import Connection, text
 
 # code, name, kind, base unit, amount (None = the owner enters it)
 MEASURES = [
-    ("cinder_glass", "Cinder glass", "glass", "ml", None),
+    ("cinder_glass", "Cinder glass", "glass", "ml", 100),  # owner: about 100 ml poured (replies 270-273)
     ("copper_cup", "Copper cup", "glass", "ml", None),
     ("lowball", "Lowball", "glass", "ml", None),
     ("lowball_partial", "Lowball, partial fill", "glass", "ml", None),
     ("martini_glass", "Martini glass", "glass", "ml", None),
     ("bomb_glass", "Bomb glass", "glass", "ml", None),
     ("bomb_glass_lower", "Bomb glass, to the lower line", "glass", "ml", None),
-    ("guinness_glass", "Small Guinness glass", "glass", "ml", None),
+    ("guinness_glass", "Small Guinness glass", "glass", "ml", 100),  # owner: about 100 ml poured (replies 272-273)
     ("oz", "oz", "measure", "ml", 30),  # owner: 1 oz = 30 ml
     ("dash", "dash", "measure", "ml", 1),  # owner: 1 dash = 1 ml (reply 245)
     ("tsp", "tsp", "measure", "g", 4),
