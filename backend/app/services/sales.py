@@ -60,7 +60,7 @@ from app.services.pos_xlsx import PosLine, PosReport, content_hash, file_date_wa
 from app.services.posting import error
 
 ACTIVE = SalesImport.status != SalesImportStatus.voided
-DONE = (SalesImportStatus.posted, SalesImportStatus.covered)
+DONE = (SalesImportStatus.posted, SalesImportStatus.covered, SalesImportStatus.ignored)
 MAX_AGE_DAYS = 366
 PENDING_LIMIT = 31
 
@@ -382,9 +382,9 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
         raise error(422, "Some sold items have no norm; set their norms or confirm writing off without them", "unmapped_items",
                     items=[{"code": line.pos_code, "name": line.pos_name, "qty": str(line.qty)} for line in usage.unmapped])
     totals = usage.totals()
-    if not totals:
-        if usage.ignored_pairs():
-            raise error(422, "Nothing to write off: everything in this report is at an ignored place", "nothing_to_write_off")
+    # everything is at ignored places: the day is closed without a write-off (owner, reply 299)
+    all_ignored = not totals and bool(usage.ignored_pairs())
+    if not totals and not all_ignored:
         raise error(422, "Nothing to write off: no sold item has a norm", "nothing_to_write_off")
     # Quantities corrected in the report: the difference is kept as a "manual correction" part of the breakdown.
     priced = any(x.unit_price is not None for x in body.lines)
@@ -400,15 +400,17 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
         if x.unit_price is not None:
             price_in[pid] = posting.to_won(x.unit_price, rate)
     totals = usage.totals()
-    if not totals:
+    if not totals and not all_ignored:
         raise error(422, "Nothing to write off: every quantity is zero", "nothing_to_write_off")
 
     moment = day_start(db, imp.sales_date)
     # Same lock order as every posting (products FOR SHARE, then balances), so the coverage decided here cannot
-    # change before the write-off: completing an inventory needs these balance locks too.
-    products = posting._lock_products(db, {pid for pid, _ in totals})
-    posting._lock_balances(db, sorted(totals))
-    covered = covered_at_places(db, moment, totals)
+    # change before the write-off: completing an inventory needs these balance locks too. Nothing to lock when
+    # everything is ignored.
+    products = posting._lock_products(db, {pid for pid, _ in totals}) if totals else {}
+    if totals:
+        posting._lock_balances(db, sorted(totals))
+    covered = covered_at_places(db, moment, totals) if totals else {}
     remaining = {k: qty for k, qty in totals.items() if k not in covered}
     costs = {pid: (price_in[pid] / products[pid].unit_size).quantize(posting.COST_QUANT) if pid in price_in else posting.current_cost(products[pid])
              for pid in products}
@@ -432,7 +434,7 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
         p.unit_cost_base = costs.get(p.product_id)
         if (p.product_id, p.location_id) in covered:
             p.covered_inventory_id, p.covered_at = covered[(p.product_id, p.location_id)]
-    imp.status = SalesImportStatus.posted if doc else SalesImportStatus.covered
+    imp.status = (SalesImportStatus.posted if doc else SalesImportStatus.covered if covered else SalesImportStatus.ignored)
     imp.write_off_id = doc.id if doc else None
     imp.covered_inventory_id = min((c[0] for c in covered.values()), default=None)
     imp.post_request_id = body.document_id
@@ -528,9 +530,10 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
         return imp  # retry of the same request
     usage = compute_usage(db, imp)  # the frozen snapshot, earlier corrections and costs included
     was_ignored = usage.ignored_pairs()
-    # A report whose written-off part is all covered by counts is 'covered'; with an ignored place it can still be
-    # corrected, to write that place off later (reply 292, P2).
-    if not (imp.status == SalesImportStatus.posted or (imp.status == SalesImportStatus.covered and was_ignored)):
+    # A report whose written-off part is all covered by counts is 'covered', one with every place ignored 'ignored';
+    # with an ignored place either can still be corrected, to write that place off later (reply 292, P2; reply 299).
+    if not (imp.status == SalesImportStatus.posted
+            or (imp.status in (SalesImportStatus.covered, SalesImportStatus.ignored) and was_ignored)):
         raise error(409, f"Only a written-off report can be corrected (this one is {imp.status.value})", "not_posted",
                     status=imp.status.value)
     if db.get(StockDocument, body.document_id) is not None:
@@ -579,7 +582,7 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
             p.unit_cost_base = costs[p.product_id]
         if (p.product_id, p.location_id) in covered:
             p.covered_inventory_id, p.covered_at = covered[(p.product_id, p.location_id)]
-    imp.status = SalesImportStatus.posted  # a covered report that now writes off an ignored place
+    imp.status = SalesImportStatus.posted  # a covered / ignored report that now writes off an ignored place
     imp.write_off_id = new.id
     imp.post_request_id = body.document_id
     imp.closed_by, imp.closed_at = user.id, posting.db_now(db)

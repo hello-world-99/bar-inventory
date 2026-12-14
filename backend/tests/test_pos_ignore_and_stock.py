@@ -65,14 +65,52 @@ def test_ignore_bar_takes_the_bar_part_of_a_kitchen_dish_by_the_products_place(c
     assert_journal_consistent(db)
 
 
-def test_ignore_refuses_a_corrected_line_of_the_ignored_place_and_an_all_ignored_day(client, db, admin_h, staff_h, kitchen):
+def test_ignore_refuses_a_corrected_line_of_the_ignored_place(client, db, admin_h, staff_h, kitchen):
     stock_up(client, admin_h, kitchen, FULL_STOCK)
     tonic, rep = _jager_with_tonic(client, admin_h, staff_h, kitchen)
     r = post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar"], lines=[{"product_id": tonic, "qty_base": "100"}])
     assert r.status_code == 422 and r.json()["detail"]["code"] == "ignored_place"
-    r = post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar", "kitchen"])
-    assert r.status_code == 422 and r.json()["detail"]["code"] == "nothing_to_write_off"  # an all-ignored day waits (reply 293)
+    r = post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar", "kitchen"], lines=[{"product_id": kitchen["KIT-FISH"], "qty_base": "1"}])
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "ignored_place"
     assert client.get(f"{P}/sales-imports/{rep['id']}", headers=staff_h).json()["status"] == "draft"
+
+
+def test_a_day_with_every_place_ignored_is_closed_without_a_write_off(client, db, admin_h, staff_h, kitchen):
+    """Owner, reply 299: such a day is closed, not left as a draft. It counts as done (pending days, re-upload), moves
+    no stock, and its places can still be written off later; a void just cancels it."""
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    tonic, rep = _jager_with_tonic(client, admin_h, staff_h, kitchen)
+    body = {"document_id": str(uuid.uuid4()), "acknowledge_unmapped": True, "ignore": ["bar", "kitchen"]}
+    r = client.post(f"{P}/sales-imports/{rep['id']}/post", json=body, headers=staff_h)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["status"] == "ignored" and out["write_off_id"] is None and out["ignored_places"] == ["bar", "kitchen"]
+    assert all(i["ignored"] for i in out["items"])
+    assert db.execute(text("SELECT count(*) FROM stock_documents WHERE reason = 'sales'")).scalar() == 0
+    assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == FULL_STOCK["KIT-FRIES"]
+    again = client.post(f"{P}/sales-imports/{rep['id']}/post", json=body, headers=staff_h)  # retry
+    assert again.status_code == 200 and again.json()["status"] == "ignored"
+    days = client.get(f"{P}/sales-imports/pending-days", params={"location_id": kitchen["loc"]}, headers=staff_h).json()
+    assert days["last_imported"] == rep["sales_date"]
+    assert upload(client, staff_h).json()["detail"]["code"] == "already_posted"
+
+    # the kitchen written off later; the bar stays ignored
+    c, _ = _correct(client, staff_h, rep, ignore=["bar"])
+    assert c.status_code == 200, c.text
+    assert c.json()["status"] == "posted" and c.json()["ignored_places"] == ["bar"]
+    assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == FULL_STOCK["KIT-FRIES"] - REFERENCE["KIT-FRIES"] - 230
+    assert balance(db, tonic, kitchen["bar"]) == 0
+    assert_journal_consistent(db)
+
+
+def test_voiding_a_day_with_every_place_ignored_moves_nothing(client, db, admin_h, staff_h, kitchen):
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    _, rep = _jager_with_tonic(client, admin_h, staff_h, kitchen)
+    assert post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar", "kitchen"]).json()["status"] == "ignored"
+    v = client.post(f"{P}/sales-imports/{rep['id']}/void", json={"reversal_id": str(uuid.uuid4())}, headers=admin_h)
+    assert v.status_code == 200 and v.json()["status"] == "voided"
+    assert db.execute(text("SELECT count(*) FROM stock_documents")).scalar() == 1  # the delivery only
+    assert upload(client, staff_h).status_code == 201  # the day can be imported again
 
 
 def test_ignored_bar_on_a_covered_day_is_written_off_later_by_a_correction(client, db, admin_h, staff_h, kitchen):

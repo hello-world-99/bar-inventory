@@ -447,7 +447,8 @@
       "draft": "Not written off",
       "posted": "Written off",
       "covered": "Counted by inventory",
-      "voided": "Voided"
+      "voided": "Voided",
+      "ignored": "Closed, nothing written off"
     },
     "itemsSold": "Items sold",
     "positions_one": "{{count}} POS item",
@@ -457,7 +458,8 @@
       "posted": "Written off by",
       "covered": "Marked by",
       "voided": "Voided by",
-      "draft": "—"
+      "draft": "—",
+      "ignored": "Closed by"
     },
     "none": "No POS reports yet",
     "reportTitle": "POS sales of {{date}}",
@@ -550,7 +552,6 @@
     "skippedTitle_other": "{{count}} items are never written off (Skip)",
     "ignoreTitle": "Leave a place out",
     "ignorePlace": "Ignore {{kind}}: do not write off its products, its stock stays as it is",
-    "ignoreBoth": "At least one place must be written off.",
     "ignoredRow": "Not written off: the {{kind}} was ignored",
     "willBeIgnored": "Will not be written off: the {{kind}} is ignored",
     "ignoredNote": "Left out when written off: {{kinds}}. Its products were not taken off the stock.",
@@ -562,7 +563,9 @@
     "setStockExplain": "How much was there at the start of {{date}}, before these sales? The difference is posted as a stock adjustment dated at the start of that day and shows in the journal. This day's sales then come off it.",
     "setStockQty": "Quantity",
     "setStockSave": "Save stock",
-    "setStockOnHand": "On hand there now: {{qty}}"
+    "setStockOnHand": "On hand there now: {{qty}}",
+    "ignoreAll": "Every place is ignored: the day will be closed without taking anything off the stock. You can still write a place off later.",
+    "closeIgnored": "Close the day without writing off"
   },
   "history": {
     "title": "Stock by day",

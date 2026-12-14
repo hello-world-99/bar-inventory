@@ -60,6 +60,7 @@ class SalesImportStatus(str, enum.Enum):
     posted = "posted"  # written off; usage frozen in sales_import_usage
     covered = "covered"  # completed inventories already counted ALL of this stock; kept for history, no document
     voided = "voided"  # cancelled (a posted one through a reversal); the day can be imported again
+    ignored = "ignored"  # closed with every place ignored (owner, replies 288/299): nothing written off, no document
 
 
 class SalesImport(Base):

@@ -18,7 +18,7 @@ import { NormDialog, RecipeHint, useRecipeOffers } from "./NormDialog";
 
 export function StatusBadge({ status }: { status: SalesImportStatus }) {
   const { t } = useTranslation();
-  const tone = status === "posted" ? "green" : status === "covered" ? "amber" : status === "voided" ? "red" : "neutral";
+  const tone = status === "posted" ? "green" : status === "covered" || status === "ignored" ? "amber" : status === "voided" ? "red" : "neutral";
   return <Badge tone={tone}>{t(`sales.statuses.${status}`)}</Badge>;
 }
 
@@ -508,7 +508,7 @@ function PostPanel({ report, lines, valid, ignore, onIgnore }: {
               <span>{t("sales.ignorePlace", { kind: t(`sites.kinds.${k}`) })}</span>
             </label>
           ))}
-          {allIgnored && <p className="text-sm text-red-700">{t("sales.ignoreBoth")}</p>}
+          {allIgnored && <p className="text-sm text-amber-800">{t("sales.ignoreAll")}</p>}
         </fieldset>
       )}
       {report.missing_places.length > 0 && (
@@ -517,10 +517,10 @@ function PostPanel({ report, lines, valid, ignore, onIgnore }: {
       {post.error && <Alert>{errorMessage(post.error, t)}</Alert>}
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={post.isPending || report.missing_places.length > 0 || blocked || !valid || report.items.length === 0 || allIgnored}
+          disabled={post.isPending || report.missing_places.length > 0 || blocked || !valid || report.items.length === 0}
           onClick={() => post.mutate()}
         >
-          {t("sales.writeOff")}
+          {t(allIgnored ? "sales.closeIgnored" : "sales.writeOff")}
         </Button>
         <Button variant="secondary" disabled={discard.isPending} onClick={() => discard.mutate()}>
           {t("sales.discard")}
@@ -687,7 +687,7 @@ export function SalesReportPage() {
             />
           </div>
         )}
-        {(r.status === "posted" || r.status === "covered") && can("reverse_document") && !editMode && (
+        {(r.status === "posted" || r.status === "covered" || r.status === "ignored") && can("reverse_document") && !editMode && (
           <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-100 pt-4">
             {r.status === "posted" && <Button onClick={() => setEditMode(true)}>{t("sales.editUsage")}</Button>}
             <Button variant="secondary" onClick={() => setVoiding(true)}>

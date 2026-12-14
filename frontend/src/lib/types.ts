@@ -443,7 +443,7 @@ export interface Dashboard {
 }
 
 // ------------------------------------------------------------ POS sales imports
-export type SalesImportStatus = "draft" | "posted" | "covered" | "voided";
+export type SalesImportStatus = "draft" | "posted" | "covered" | "ignored" | "voided";
 
 export interface SalesImportSummary {
   id: string;
