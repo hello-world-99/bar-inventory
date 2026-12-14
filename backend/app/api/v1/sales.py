@@ -27,6 +27,7 @@ from app.models import (
     Product,
     SalesImport,
     SalesImportStatus,
+    SalesImportUsage,
     Site,
     StockBalance,
     Unit,
@@ -47,6 +48,7 @@ from app.schemas_sales import (
     SalesImportList,
     SalesImportOut,
     SalesImportSummary,
+    SetStockIn,
     StationIn,
     UsageItem,
     UsagePart,
@@ -96,6 +98,14 @@ def _summaries(db: Session, *where, limit: int = 200) -> list[SalesImportSummary
         .order_by(SalesImport.sales_date.desc(), SalesImport.uploaded_at.desc())
         .limit(limit)
     ).all()
+    ignored: dict[uuid.UUID, set] = {}
+    if rows:
+        for imp_id, kind in db.execute(
+            select(SalesImportUsage.import_id, Location.kind).distinct()
+            .join(Location, Location.id == SalesImportUsage.location_id)
+            .where(SalesImportUsage.ignored, SalesImportUsage.import_id.in_([r[0].id for r in rows]))
+        ):
+            ignored.setdefault(imp_id, set()).add(kind)
     return [
         SalesImportSummary(
             id=i.id, sales_date=i.sales_date, status=i.status, file_name=i.file_name, total_qty=i.total_qty,
@@ -103,6 +113,7 @@ def _summaries(db: Session, *where, limit: int = 200) -> list[SalesImportSummary
             write_off_id=i.write_off_id,
             uploaded_by_name=up_name, uploaded_at=i.uploaded_at, closed_by_name=cl_name, closed_at=i.closed_at,
             warning_count=len(i.warnings or []), prepared_by=i.prepared_by,
+            ignored_places=sorted(ignored.get(i.id, ()), key=lambda k: k.value),
         )
         for i, up_name, cl_name, loc, site in rows
     ]
@@ -159,6 +170,7 @@ def _report(db: Session, imp: SalesImport) -> SalesImportOut:
             total_base=totals.get(pid, Decimal(0)) if draft else None,
             covered_inventory_id=cover[0], covered_at=cover[1],
             written_off_base=written.get((pid, loc), Decimal(0)) if imp.status == SalesImportStatus.posted else None,
+            ignored=any(x.ignored for x in parts),
         ))
     items.sort(key=lambda x: (x.location_kind.value if x.location_kind else "", x.product_name.lower()))
     codes = dict(db.execute(select(PosItem.code, PosItem.id).where(PosItem.code.in_([line.pos_code for line in imp.lines]))).all())
@@ -168,6 +180,7 @@ def _report(db: Session, imp: SalesImport) -> SalesImportOut:
         warnings=imp.warnings or [], items=items,
         unmapped=[_line(x, codes) for x in usage.unmapped], skipped=[_line(x, codes) for x in usage.skipped],
         missing_places=usage.missing_places() if draft else [],
+        places=usage.places(),
         line_count=len(imp.lines),
     )
 
@@ -256,6 +269,14 @@ def correct_import(import_id: uuid.UUID, body: CorrectIn, user: Admin, db: DbSes
     """Edit quantities and prices of a written-off report (reverses its write-off and posts the corrected one)."""
     imp = _run(db, lambda: sales.correct(db, user, import_id, body))
     return _report(db, imp)
+
+
+@router.post("/sales-imports/{import_id}/stock", response_model=SalesImportOut)
+def set_stock(import_id: uuid.UUID, body: SetStockIn, user: Poster, db: DbSession) -> SalesImportOut:
+    """Set a product's stock at the bar or the kitchen of the report's site as it was at the start of the report's day
+    (owner, reply 289): an inventory adjustment of the difference in the movement journal. Whoever may post a report."""
+    _run(db, lambda: sales.set_stock(db, user, import_id, body))
+    return _report(db, db.get(SalesImport, import_id))
 
 
 @router.patch("/sales-imports/{import_id}", response_model=SalesImportOut)

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { DataTable } from "@/components/DataTable";
-import { Alert, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { useSites } from "@/components/pickers";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -142,7 +142,19 @@ export function SalesPage() {
   const columns = useMemo<ColumnDef<SalesImportSummary>[]>(
     () => [
       { id: "date", header: t("sales.salesDate"), accessorKey: "sales_date" },
-      { id: "status", header: t("sales.status"), accessorKey: "status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+      {
+        id: "status",
+        header: t("sales.status"),
+        accessorKey: "status",
+        cell: ({ row }) => (
+          <span className="inline-flex flex-wrap gap-1">
+            <StatusBadge status={row.original.status} />
+            {row.original.ignored_places.length > 0 && (
+              <Badge>{t("sales.ignoredBadge", { kinds: row.original.ignored_places.map((k) => t(`sites.kinds.${k}`)).join(", ") })}</Badge>
+            )}
+          </span>
+        ),
+      },
       { id: "site", header: t("sales.site"), accessorFn: (r) => r.site_name },
       { id: "file", header: t("sales.file"), accessorKey: "file_name" },
       { id: "items", header: t("sales.itemsSold"), accessorFn: (r) => Number(r.total_qty) },

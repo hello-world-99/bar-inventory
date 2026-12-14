@@ -123,3 +123,5 @@ class SalesImportUsage(Base):
     covered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Cost per base unit the product was written off at (the current price, or the one typed in the report).
     unit_cost_base: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    # Not written off: the place (bar or kitchen) was ignored when the report was written off (owner, reply 288).
+    ignored: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

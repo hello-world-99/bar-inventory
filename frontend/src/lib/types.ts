@@ -466,6 +466,8 @@ export interface SalesImportSummary {
   warning_count: number;
   /** free text: who made the report */
   prepared_by: string | null;
+  /** places left out when the report was written off (reply 288) */
+  ignored_places: LocationKind[];
 }
 
 export interface UsagePart {
@@ -498,6 +500,8 @@ export interface UsageItem extends UnitInfo {
   covered_at: string | null;
   /** what the write-off holds for this product (written-off reports) */
   written_off_base: string | null;
+  /** its place was ignored when the report was written off: not written off (reply 288) */
+  ignored: boolean;
   parts: UsagePart[];
 }
 
@@ -524,6 +528,8 @@ export interface SalesImport extends SalesImportSummary {
   skipped: PosLine[];
   /** the site has no active bar / kitchen for some sold items */
   missing_places: LocationKind[];
+  /** the places the usage is at: the ones "ignore" can choose */
+  places: LocationKind[];
   line_count: number;
 }
 

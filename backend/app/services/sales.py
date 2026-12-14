@@ -25,13 +25,13 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.settings import load_settings
 from app.core.permissions import Perm, has_perm
-from app.core.units import QTY_QUANT, base_qty_unit
+from app.core.units import QTY_QUANT, UnitError, base_qty_unit, to_base_for
 from app.models import (
     Inventory,
     InventoryLine,
@@ -48,12 +48,13 @@ from app.models import (
     DocType,
     StockDocument,
     StockDocumentLine,
+    StockMovement,
     Unit,
     User,
     WriteOffReason,
 )
 from app.schemas_docs import ReverseIn, ReverseKey, WriteOffIn, WriteOffLineIn
-from app.schemas_sales import CorrectIn, PostIn, VoidIn
+from app.schemas_sales import CorrectIn, PostIn, SetStockIn, VoidIn
 from app.services import posting
 from app.services.pos_xlsx import PosLine, PosReport, content_hash, file_date_warning, parse
 from app.services.posting import error
@@ -102,7 +103,8 @@ class Part:
     covered_at: datetime | None = None
     unit_cost_base: Decimal | None = None
     location_id: int | None = None  # the bar or the kitchen of the site; None: the site has no such place now
-    station: PosStation | None = None  # drafts only
+    station: PosStation | None = None  # the kind of that place (bar / kitchen), by the product's place_kind
+    ignored: bool = False  # its place was ignored when the report was written off (owner, reply 288): not written off
 
 
 Pair = tuple[int, int]  # (product_id, location_id)
@@ -115,13 +117,28 @@ class Usage:
     skipped: list[SalesImportLine]  # items marked "skip": never written off
 
     def totals(self) -> dict[Pair, Decimal]:
+        """What is written off per (product, location); the parts of an ignored place are left out."""
         out: dict[Pair, Decimal] = defaultdict(Decimal)
         for p in self.parts:
-            out[(p.product_id, p.location_id)] += p.qty_base
+            if not p.ignored:
+                out[(p.product_id, p.location_id)] += p.qty_base
         return {k: v.quantize(QTY_QUANT) for k, v in out.items() if v > 0}
 
     def missing_places(self) -> list[str]:
         return sorted({p.station.value for p in self.parts if p.location_id is None and p.station is not None})
+
+    def places(self) -> list[str]:
+        """The kinds of place (bar, kitchen) this report uses: those an "ignore" can choose."""
+        return sorted({p.station.value for p in self.parts if p.station is not None})
+
+    def ignored_pairs(self) -> set[Pair]:
+        return {(p.product_id, p.location_id) for p in self.parts if p.ignored}
+
+    def ignore(self, kinds) -> None:
+        """Mark the parts of these kinds of place (a full set: the others are written off)."""
+        wanted = {PosStation(k) for k in kinds}
+        for p in self.parts:
+            p.ignored = p.station in wanted
 
 
 def site_places(db: Session, site_id: int) -> dict[PosStation, int]:
@@ -146,8 +163,10 @@ def compute_usage(db: Session, imp: SalesImport) -> Usage:
     kinds = {} if frozen else dict(db.execute(select(Product.id, Product.place_kind).where(
         Product.id.in_({c.product_id for i in items.values() for c in i.components}))).all())
     if frozen:
+        loc_kinds = dict(db.execute(select(Location.id, Location.kind).where(Location.id.in_({u.location_id for u in imp.usage}))).all())
         parts = [Part(u.pos_code, u.pos_name, u.sold_qty, u.product_id, u.per_unit_base, u.qty_base, u.covered_inventory_id, u.covered_at,
-                      u.unit_cost_base, u.location_id)
+                      u.unit_cost_base, u.location_id,
+                      station=PosStation(loc_kinds[u.location_id].value) if loc_kinds.get(u.location_id) else None, ignored=u.ignored)
                  for u in imp.usage]
     for line in imp.lines:
         item = items.get(line.pos_code)
@@ -177,7 +196,7 @@ def _snapshot(imp: SalesImport, usage: Usage) -> None:
     imp.usage = [
         SalesImportUsage(pos_code=p.pos_code, pos_name=p.pos_name, sold_qty=p.sold_qty, product_id=p.product_id, location_id=p.location_id,
                          per_unit_base=p.per_unit_base, qty_base=p.qty_base, covered_inventory_id=p.covered_inventory_id,
-                         covered_at=p.covered_at, unit_cost_base=p.unit_cost_base)
+                         covered_at=p.covered_at, unit_cost_base=p.unit_cost_base, ignored=p.ignored)
         for p in usage.parts
     ]
 
@@ -327,6 +346,13 @@ def _pair_of(x, keys) -> Pair:
     return found[0]
 
 
+def _not_ignored(pair: Pair, usage: Usage) -> Pair:
+    if pair in usage.ignored_pairs():
+        raise error(422, "This product is at an ignored place: it is not written off, so its quantity cannot be corrected",
+                    "ignored_place", product_ids=[pair[0]])
+    return pair
+
+
 def _wo_lines(products: dict[int, Product], qty: dict[Pair, Decimal]) -> list[WriteOffLineIn]:
     return [WriteOffLineIn(product_id=pid, qty=q, qty_unit=base_qty_unit(products[pid]), location_id=loc)
             for (pid, loc), q in sorted(qty.items())]
@@ -351,11 +377,14 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
     usage = compute_usage(db, imp)
     if missing := usage.missing_places():
         raise error(422, f"The site has no active {' or '.join(missing)}; add one under Locations", "no_place", kinds=missing)
+    usage.ignore(body.ignore)
     if usage.unmapped and not body.acknowledge_unmapped:
         raise error(422, "Some sold items have no norm; set their norms or confirm writing off without them", "unmapped_items",
                     items=[{"code": line.pos_code, "name": line.pos_name, "qty": str(line.qty)} for line in usage.unmapped])
     totals = usage.totals()
     if not totals:
+        if usage.ignored_pairs():
+            raise error(422, "Nothing to write off: everything in this report is at an ignored place", "nothing_to_write_off")
         raise error(422, "Nothing to write off: no sold item has a norm", "nothing_to_write_off")
     # Quantities corrected in the report: the difference is kept as a "manual correction" part of the breakdown.
     priced = any(x.unit_price is not None for x in body.lines)
@@ -364,7 +393,7 @@ def post(db: Session, user: User, import_id: uuid.UUID, body: PostIn) -> SalesIm
     rate = posting.usd_rate(db) if body.price_currency == "USD" and priced else None
     price_in: dict[int, Decimal] = {}
     for x in body.lines:
-        pid, loc = _pair_of(x, totals)
+        pid, loc = _not_ignored(_pair_of(x, set(totals) | usage.ignored_pairs()), usage)
         delta = (x.qty_base - totals[(pid, loc)]).quantize(QTY_QUANT)
         if delta != 0:
             usage.parts.append(Part("", "Manual correction", Decimal(0), pid, Decimal(0), delta, location_id=loc))
@@ -447,9 +476,10 @@ def _rewrite(db: Session, user: User, imp: SalesImport, old: dict[Pair, Decimal]
     comp = {k: (target.get(k, Decimal(0)) - old.get(k, Decimal(0))).quantize(QTY_QUANT) for k in involved if k in covered}
     comp = {k: d for k, d in comp.items() if d != 0}
 
-    rev = ReverseIn(id=reversal_id, comment=comment)
-    posting.reverse(db, user, imp.write_off_id, rev, posting.request_hash("reversal", ReverseKey(original=imp.write_off_id, body=rev)),
-                    check_absorbed=False, from_sales_report=True, sales_import_id=imp.id)
+    if imp.write_off_id is not None:  # a covered report has no write-off to reverse (reply 292, P2)
+        rev = ReverseIn(id=reversal_id, comment=comment)
+        posting.reverse(db, user, imp.write_off_id, rev, posting.request_hash("reversal", ReverseKey(original=imp.write_off_id, body=rev)),
+                        check_absorbed=False, from_sales_report=True, sales_import_id=imp.id)
     if comp:  # before the new write-off, so the running balance never dips falsely
         at = min(covered[k][1] for k in comp)
         inv_ids = sorted({covered[k][0] for k in comp})
@@ -494,25 +524,35 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
     changes only between the sales and the count, and the count's shortage shrinks by d.
     """
     imp = _lock(db, import_id)
-    if imp.status == SalesImportStatus.posted and imp.post_request_id == body.document_id:
+    if imp.status in DONE and imp.post_request_id == body.document_id:
         return imp  # retry of the same request
-    if imp.status != SalesImportStatus.posted:
+    usage = compute_usage(db, imp)  # the frozen snapshot, earlier corrections and costs included
+    was_ignored = usage.ignored_pairs()
+    # A report whose written-off part is all covered by counts is 'covered'; with an ignored place it can still be
+    # corrected, to write that place off later (reply 292, P2).
+    if not (imp.status == SalesImportStatus.posted or (imp.status == SalesImportStatus.covered and was_ignored)):
         raise error(409, f"Only a written-off report can be corrected (this one is {imp.status.value})", "not_posted",
                     status=imp.status.value)
     if db.get(StockDocument, body.document_id) is not None:
         raise error(409, "A different document with this id already exists", "id_conflict")
     if body.prepared_by is not None:
         imp.prepared_by = body.prepared_by or None
-    if not body.lines:
+    if body.ignore is not None:
+        usage.ignore(body.ignore)  # the full new set (reply 292, P3)
+    now_ignored = usage.ignored_pairs()
+    if not body.lines and now_ignored == was_ignored:
         db.flush()
         return imp  # only the signature changed: no reversal for that
 
-    usage = compute_usage(db, imp)  # the frozen snapshot, earlier corrections and costs included
     current = usage.totals()
     keys = {(p.product_id, p.location_id) for p in usage.parts}
     old_cost = {p.product_id: p.unit_cost_base for p in usage.parts if p.unit_cost_base is not None}
     old = _written_off(db, imp)
-    target = dict(old)  # what the new write-off holds: as before, except the corrected pairs
+    # what the new write-off holds: as before, without the places ignored now, with the ones no longer ignored
+    target = {k: q for k, q in old.items() if k not in now_ignored}
+    for k in was_ignored - now_ignored:
+        if k in current:
+            target[k] = current[k]
     priced = any(x.unit_price is not None for x in body.lines)
     # staff may correct quantities of a written-off day (reply 112), prices stay with admin/manager as in post()
     if priced and not has_perm(user.role, Perm.manage_catalog):
@@ -520,7 +560,7 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
     rate = posting.usd_rate(db) if body.price_currency == "USD" and priced else None
     price_in: dict[int, Decimal] = {}
     for x in body.lines:
-        pid, loc = _pair_of(x, keys)
+        pid, loc = _not_ignored(_pair_of(x, keys), usage)
         delta = (x.qty_base - current.get((pid, loc), Decimal(0))).quantize(QTY_QUANT)
         if delta != 0:
             usage.parts.append(Part("", "Manual correction", Decimal(0), pid, Decimal(0), delta, location_id=loc))
@@ -539,6 +579,7 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
             p.unit_cost_base = costs[p.product_id]
         if (p.product_id, p.location_id) in covered:
             p.covered_inventory_id, p.covered_at = covered[(p.product_id, p.location_id)]
+    imp.status = SalesImportStatus.posted  # a covered report that now writes off an ignored place
     imp.write_off_id = new.id
     imp.post_request_id = body.document_id
     imp.closed_by, imp.closed_at = user.id, posting.db_now(db)
@@ -580,6 +621,71 @@ def discard(db: Session, import_id: uuid.UUID) -> None:
         raise error(409, "Only an unposted report can be deleted", "not_draft", status=imp.status.value)
     db.execute(delete(SalesImport).where(SalesImport.id == imp.id))
     db.flush()
+
+
+# ----------------------------------------------------------------- set stock
+def set_stock(db: Session, user: User, import_id: uuid.UUID, body: SetStockIn) -> StockDocument | None:
+    """Set the stock of a product at the bar or the kitchen of the report's site as it was at the START of the
+    report's business day (owner, reply 289): the moment its sales are written off, so they come off what is entered
+    and nothing is counted twice (reply 292). An inventory adjustment of the difference, dated at that moment, shows
+    it in the movement journal. Returns None when the stock already was that.
+
+    The stock at that moment is the current balance minus every movement of the pair dated at or after it (the day's
+    own write-off is dated exactly then), read under the balance lock (reply 292, P4). A pair a completed inventory
+    counted at or after that moment is refused: the count is the truth about it. The stock never goes below zero
+    (owner, reply 96; P5)."""
+    imp = db.get(SalesImport, import_id)
+    if imp is None:
+        raise error(404, "Sales import not found", "not_found")
+    req_hash = posting.request_hash(f"sales_set_stock:{import_id}", body)
+    if (existing := posting.find_existing(db, body.id, req_hash)) is not None:
+        return existing  # retry of the same request
+    if imp.status == SalesImportStatus.voided:
+        raise error(409, "This report is voided", "voided")
+    site = db.get(Site, imp.site_id)
+    places = site_places(db, imp.site_id)
+    if body.location_id not in places.values():
+        raise error(422, "Choose the bar or the kitchen of the report's site", "not_a_place", location_id=body.location_id)
+    p = posting._lock_products(db, [body.product_id])[body.product_id]
+    try:
+        target = to_base_for(body.qty, body.qty_unit or p.unit, p).quantize(QTY_QUANT)
+    except UnitError as e:
+        raise error(422, str(e), "bad_unit", product_id=p.id) from None
+    if target > posting.MAX_LINE_QTY_BASE:
+        raise error(422, "The quantity is too large", "qty_too_large", product_id=p.id)
+
+    moment = day_start(db, imp.sales_date)
+    pair = (p.id, body.location_id)
+    balance = posting._lock_balances(db, [pair])[pair]
+    if (hit := covered_pairs(db, moment, body.location_id, [p.id])):
+        raise error(409, f"'{p.name}' was counted on {hit[p.id][1].isoformat()}, after the start of this day: the count is its stock",
+                    "counted_after", product_id=p.id, inventory_id=hit[p.id][0])
+    # An earlier "set stock" of this day is dated at the same moment and is part of what was there (not linked to the
+    # report: its author is whoever set it); everything else at or after the moment came later.
+    earlier_set = and_(StockMovement.doc_date == moment, StockDocument.type == DocType.inventory_adjustment,
+                       StockDocument.sales_import_id.is_(None))
+    later = db.scalar(select(func.coalesce(func.sum(StockMovement.delta_base), 0))
+                      .join(StockDocument, StockDocument.id == StockMovement.document_id)
+                      .where(StockMovement.product_id == p.id, StockMovement.location_id == body.location_id,
+                             StockMovement.doc_date >= moment, ~earlier_set))
+    was = (balance.qty_base - later).quantize(QTY_QUANT)
+    delta = (target - was).quantize(QTY_QUANT)
+    if delta == 0:
+        return None
+    cost = posting.current_cost(p)
+    doc = StockDocument(
+        id=body.id,
+        type=DocType.inventory_adjustment,
+        doc_date=moment,
+        comment=f"Stock set from POS report {imp.sales_date.isoformat()}, {site.name}: {was.normalize():f} -> {target.normalize():f} "
+                f"{base_qty_unit(p).value} at the start of the day",
+        created_by=user.id,
+        request_hash=req_hash,
+        allow_negative=False,
+    )
+    doc.lines = [StockDocumentLine(line_no=1, product_id=p.id, location_from_id=body.location_id if delta < 0 else None,
+                                   location_to_id=body.location_id if delta > 0 else None, qty_base=delta, unit_cost_base=cost)]
+    return posting._post(db, user, doc, [posting.Delta(p.id, body.location_id, delta, cost)], check_negative=True)
 
 
 # -------------------------------------------------------------- pending days

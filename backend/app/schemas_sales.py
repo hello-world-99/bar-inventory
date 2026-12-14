@@ -42,6 +42,7 @@ class UsageItem(BaseModel):
     covered_inventory_id: int | None = None
     covered_at: datetime | None = None
     written_off_base: Decimal | None = None  # what the write-off holds for this product here (written-off reports)
+    ignored: bool = False  # its place was ignored when the report was written off: not written off (reply 288)
     parts: list[UsagePart]
 
 
@@ -71,6 +72,7 @@ class SalesImportSummary(BaseModel):
     closed_at: datetime | None
     warning_count: int
     prepared_by: str | None = None
+    ignored_places: list[LocationKind] = []  # places left out when it was written off (reply 288)
 
 
 class SalesImportOut(SalesImportSummary):
@@ -81,6 +83,7 @@ class SalesImportOut(SalesImportSummary):
     unmapped: list[PosLineOut]  # sold, no norm, not marked "skip"
     skipped: list[PosLineOut]  # marked "skip": never written off
     missing_places: list[LocationKind] = []  # the site has no active bar / kitchen for some sold items
+    places: list[LocationKind] = []  # the places the usage is at: the ones "ignore" can choose
     line_count: int
 
 
@@ -102,6 +105,8 @@ class PostIn(BaseModel):
     document_id: uuid.UUID  # client-generated id of the write-off; a retry returns the same report
     allow_negative: bool = False
     acknowledge_unmapped: bool = False
+    # places not written off (owner, reply 288): their usage stays in the report, marked ignored
+    ignore: list[LocationKind] = Field(default_factory=list, max_length=2)
     lines: list[PostLineIn] = Field(default_factory=list, max_length=500)
     price_currency: Literal["KRW", "USD"] = "KRW"  # of lines[].unit_price
     prepared_by: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None  # who made the report; None keeps it
@@ -112,10 +117,22 @@ class CorrectIn(BaseModel):
 
     document_id: uuid.UUID
     reversal_id: uuid.UUID
+    ignore: list[LocationKind] | None = Field(default=None, max_length=2)  # the full new set; None keeps it as it is
     lines: list[PostLineIn] = Field(default_factory=list, max_length=500)
     price_currency: Literal["KRW", "USD"] = "KRW"
     allow_negative: bool = False
     prepared_by: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+
+
+class SetStockIn(BaseModel):
+    """Set the stock of a product at a place of the report's site as it was at the START of the report's business day
+    (owner, reply 289; date: reply 292). Posted as an inventory adjustment of the difference, dated at that moment."""
+
+    id: uuid.UUID  # client-generated id of the adjustment; a retry returns the same report
+    product_id: int
+    location_id: int
+    qty: Decimal = Field(ge=0, max_digits=14, decimal_places=3)
+    qty_unit: Unit | None = None  # defaults to the product's own unit (bottles, l, pcs ...)
 
 
 class PreparedByIn(BaseModel):
