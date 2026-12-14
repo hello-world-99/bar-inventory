@@ -584,7 +584,7 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
     for p in usage.parts:
         if p.product_id in target_pids:
             p.unit_cost_base = costs[p.product_id]
-        if (p.product_id, p.location_id) in covered:
+        if (p.product_id, p.location_id) in covered and not p.ignored:  # an ignored place is not written off at all
             p.covered_inventory_id, p.covered_at = covered[(p.product_id, p.location_id)]
     # a covered / ignored report that now writes off an ignored place is 'posted'; one left with nothing 'ignored'
     imp.status = SalesImportStatus.posted if new else SalesImportStatus.ignored

@@ -168,9 +168,12 @@ def test_the_owner_recipes_match_the_cocktails_already_sold():
         pytest.skip("recipes.local.json is not on this computer (kept out of git)")
     lib = recipes.parse_library(json.loads(path.read_text(encoding="utf-8")))
     sold = ["AMF", "Cinderella", "Long Island Iced Tea", "Malibu Bay Breeze", "Moscow Mule", "Old Fashioned", "Sex on the Beach",
-            "Whiskey Sour", "Lemon Drop", "Vegas Bomb", "Iron Mike", "Car Bomb", "Werther’s Original"]
+            "Whiskey Sour", "Lemon Drop", "Vegas Bomb", "Iron Mike", "Car Bomb", "Werther’s Original",
+            # spirits, wine, Jagerbomb and juices (replies 299-305)
+            "Jagerbomb", "Basil Hayden’s", "House Pick Gin Double", "Titos Double", "Chilean Sauvignon Blanc (Glass)",
+            "Cranberry Juice", "Orange Juice"]
     assert {n: bool(lib.match(n)) for n in sold} == dict.fromkeys(sold, True)
-    assert lib.match("Jagerbomb") is None  # no recipe from the owner
+    assert lib.match("Legend Guinness") is None  # the owner: leave it out (reply 290)
 
 
 def test_offers_never_write(client, db, admin_h, recipes_file):
