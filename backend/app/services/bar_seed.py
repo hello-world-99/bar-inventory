@@ -13,8 +13,8 @@ MEASURES = [
     ("lowball", "Lowball", "glass", "ml", None),
     ("lowball_partial", "Lowball, partial fill", "glass", "ml", None),
     ("martini_glass", "Martini glass", "glass", "ml", None),
-    ("bomb_glass", "Bomb glass", "glass", "ml", None),
-    ("bomb_glass_lower", "Bomb glass, to the lower line", "glass", "ml", None),
+    ("bomb_glass", "Bomb glass", "glass", "ml", 150),  # owner: 150 ml (reply 280)
+    ("bomb_glass_lower", "Bomb glass, to the lower line", "glass", "ml", 150),  # owner: 150 ml (reply 280)
     ("guinness_glass", "Small Guinness glass", "glass", "ml", 100),  # owner: about 100 ml poured (replies 272-273)
     ("oz", "oz", "measure", "ml", 30),  # owner: 1 oz = 30 ml
     ("dash", "dash", "measure", "ml", 1),  # owner: 1 dash = 1 ml (reply 245)
