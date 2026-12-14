@@ -468,8 +468,9 @@ def _rewrite(db: Session, user: User, imp: SalesImport, old: dict[Pair, Decimal]
     pids = {pid for pid, _ in involved}
     # lock order as everywhere: products FOR SHARE, then balances; coverage is decided under these locks
     products = posting._lock_products_any(db, pids) if not target else posting._lock_products(db, pids)
-    posting._lock_balances(db, sorted(involved))
-    covered = covered_at_places(db, moment, involved)
+    if involved:  # nothing at all: a covered report whose places are all ignored now
+        posting._lock_balances(db, sorted(involved))
+    covered = covered_at_places(db, moment, involved) if involved else {}
     costs = {
         pid: (price_in[pid] / products[pid].unit_size).quantize(posting.COST_QUANT) if pid in price_in
         else old_cost[pid] if pid in old_cost else posting.current_cost(products[pid])
@@ -571,8 +572,11 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
         if x.unit_price is not None:
             price_in[pid] = posting.to_won(x.unit_price, rate)
     target = {k: q for k, q in target.items() if q > 0}
-    if not target:
-        raise error(422, "Nothing would be written off; to cancel the whole day use Void", "nothing_to_write_off")
+    # every place ignored now: the day stays closed without a write-off, as posting it so would (reply 302, P4)
+    all_ignored = not current and bool(now_ignored)
+    if not target and not all_ignored:
+        raise error(422, "Nothing would be written off; to cancel the whole day use Void, or leave out fewer places",
+                    "nothing_to_write_off")
 
     new, covered, costs = _rewrite(db, user, imp, old, target, price_in, old_cost, body.reversal_id, body.document_id,
                                    body.allow_negative, f"Correction of POS sales {imp.sales_date.isoformat()}")
@@ -582,8 +586,11 @@ def correct(db: Session, user: User, import_id: uuid.UUID, body: CorrectIn) -> S
             p.unit_cost_base = costs[p.product_id]
         if (p.product_id, p.location_id) in covered:
             p.covered_inventory_id, p.covered_at = covered[(p.product_id, p.location_id)]
-    imp.status = SalesImportStatus.posted  # a covered / ignored report that now writes off an ignored place
-    imp.write_off_id = new.id
+    # a covered / ignored report that now writes off an ignored place is 'posted'; one left with nothing 'ignored'
+    imp.status = SalesImportStatus.posted if new else SalesImportStatus.ignored
+    imp.write_off_id = new.id if new else None
+    if new is None:
+        imp.covered_inventory_id = None
     imp.post_request_id = body.document_id
     imp.closed_by, imp.closed_at = user.id, posting.db_now(db)
     _snapshot(imp, usage)

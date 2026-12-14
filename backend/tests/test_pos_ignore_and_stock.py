@@ -244,3 +244,37 @@ def test_set_stock_refuses_counted_pairs_other_places_and_voided_reports(client,
     r, _ = _set_stock(client, staff_h, rep, kitchen["KIT-FISH"], kitchen["loc"], 3)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "voided"
     assert_journal_consistent(db)
+
+
+def test_ignoring_every_place_of_a_written_off_day_closes_it_without_a_write_off(client, db, admin_h, staff_h, kitchen):
+    """Reply 302, P4: the same as posting with every place ignored. The write-off is reversed, the day is 'ignored'."""
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    _, rep = _jager_with_tonic(client, admin_h, staff_h, kitchen)
+    assert post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar"]).json()["status"] == "posted"
+    c, body = _correct(client, staff_h, rep, ignore=["bar", "kitchen"])
+    assert c.status_code == 200, c.text
+    assert c.json()["status"] == "ignored" and c.json()["write_off_id"] is None and c.json()["ignored_places"] == ["bar", "kitchen"]
+    assert balance(db, kitchen["KIT-FRIES"], kitchen["loc"]) == FULL_STOCK["KIT-FRIES"]
+    again = client.post(f"{P}/sales-imports/{rep['id']}/correct", json=body, headers=staff_h)  # retry
+    assert again.status_code == 200 and again.json()["status"] == "ignored"
+    assert db.execute(text("SELECT count(*) FROM stock_documents WHERE type = 'reversal'")).scalar() == 1
+    assert_journal_consistent(db)
+
+
+def test_ignoring_every_place_of_a_covered_day(client, db, admin_h, staff_h, kitchen):
+    """A covered day (the kitchen counted after the sales, the bar ignored) with the kitchen ignored too: no documents
+    on either side, the day is 'ignored'."""
+    stock_up(client, admin_h, kitchen, FULL_STOCK)
+    _, rep = _jager_with_tonic(client, admin_h, staff_h, kitchen)
+    inv = start(client, admin_h, {"main": kitchen["loc"]}, "main")
+    for sku in REFERENCE:
+        extra = 230 if sku == "KIT-FRIES" else 0
+        assert count(client, admin_h, inv, kitchen[sku], [(FULL_STOCK[sku] - REFERENCE[sku] - extra, "g" if sku in GRAMS else "pcs")]).status_code == 200
+    assert complete(client, admin_h, inv).status_code == 200
+    assert post(client, staff_h, rep, acknowledge_unmapped=True, ignore=["bar"]).json()["status"] == "covered"
+    c, _ = _correct(client, staff_h, rep, ignore=["bar", "kitchen"])
+    assert c.status_code == 200, c.text
+    assert c.json()["status"] == "ignored" and c.json()["covered_inventory_id"] is None
+    assert db.execute(text("SELECT count(*) FROM stock_documents WHERE type IN ('reversal', 'write_off')")).scalar() == 0
+    assert_counts_hold(db)
+    assert_journal_consistent(db)
