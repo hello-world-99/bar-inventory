@@ -63,8 +63,35 @@ services:
     ports:
       # 127.0.0.1: only this computer can open the app. See BIND_ADDR in .env.example.
       - "${BIND_ADDR:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+    networks:
+      default:
+      tunnel:
     depends_on:
       - backend
+
+  # The public https link (owner, replies 310-312). Starts with the stack only when .env has COMPOSE_PROFILES=tunnel;
+  # `docker compose stop` stops it too. No ports: cloudflared only connects out to Cloudflare and talks to web:80.
+  # Without TUNNEL_TOKEN it is a quick tunnel with a random address that changes on every restart
+  # (scripts/public-link prints it); with a token from the owner's Cloudflare account it is their named tunnel.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: ${TUNNEL_ARGS:-tunnel --no-autoupdate --url http://web:80}
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    networks:
+      tunnel:
+        # fixed: web's nginx (frontend/nginx.conf, set_real_ip_from) trusts X-Forwarded-For only from here
+        ipv4_address: 172.31.251.10
+    depends_on:
+      - web
+
+networks:
+  tunnel:
+    ipam:
+      config:
+        - subnet: 172.31.251.0/24
 
 volumes:
   pgdata:
