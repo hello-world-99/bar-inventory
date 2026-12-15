@@ -110,6 +110,9 @@ if [ -n "$PULL_KEY" ]; then
   printf 'restrict,command="/usr/local/bin/cinder-backup-export" %s\n' "$(cat "$PULL_KEY")" \
     > /home/backup-pull/.ssh/authorized_keys
   chmod 644 /home/backup-pull/.ssh/authorized_keys # owned by root: the user cannot change it
+  # dumps hold the whole database (password hashes too): readable by root and backup-pull only, not by others
+  install -d -o root -g backup-pull -m 750 /opt/cinder/backups
+  chgrp backup-pull /opt/cinder/backups && chmod 750 /opt/cinder/backups
 fi
 
 step "check"

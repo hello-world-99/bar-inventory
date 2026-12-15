@@ -129,7 +129,7 @@ The app runs on a small VPS (AWS Lightsail, Seoul, Ubuntu 24.04) and is reached 
 The app must run on **one** machine. Two machines with the same tunnel token do not conflict: Cloudflare splits the visitors between them, and each writes into its own database, so stock silently diverges. After moving to the VPS, the PC:
 
 1. loses the tunnel token: the lines `COMPOSE_PROFILES`, `TUNNEL_ARGS` and `TUNNEL_TOKEN` are **deleted** from its `.env` (not commented out). Without the token it cannot join the tunnel at all;
-2. gets `MOVED_TO=https://cinderbar.app` in `.env`. Then `start.bat` / `start.sh` refuse to start, and the backend refuses too (`python -m app.cli guard`, the first step of its container), also when started with plain `docker compose up`;
+2. gets `MOVED_TO=https://cinderbar.app` in `.env`. Then `start.bat` / `start.sh` refuse to start, and the backend refuses too (`python -m app.cli guard`, the first step of its container), also when started with plain `docker compose up` (it then shows as *Restarting* in `docker compose ps`: that is intended, `docker compose stop` ends it);
 3. is stopped (`docker compose stop`); its database stays as a cold copy.
 
 Check after the move: the tunnel `bar-inventory` in Cloudflare (Zero Trust → Networks → Tunnels) has exactly **one** connector, with the VPS address as its origin IP.

@@ -17,6 +17,8 @@
 # Retention (README, "Backups"): every dump younger than BACKUP_KEEP_ALL_HOURS; the first dump of each day
 # (in TZ) younger than BACKUP_KEEP_DAYS days; and always the newest BACKUP_KEEP_MIN dumps.
 set -eu
+# NOTE: `set -e` does not work inside a function called as `f || …` or `if x=$(f)` (daemon, monthly check),
+# so every step that can fail is checked explicitly with `|| return 1`.
 
 DIR="${BACKUP_DIR:-/backups}"
 DB="${PGDATABASE:?}"
@@ -45,9 +47,10 @@ dump() {
   ts=$(date '+%Y%m%d-%H%M%S')
   out="$DIR/$DB-$ts.dump"
   tmp="$out.partial"
-  pg_dump -Fc -Z 6 -f "$tmp" "$DB"
-  pg_restore --list "$tmp" >/dev/null # readable archive, or fail before it counts as a backup
-  mv "$tmp" "$out"
+  pg_dump -Fc -Z 6 -f "$tmp" "$DB" || { rm -f "$tmp"; log "dump FAILED: pg_dump"; return 1; }
+  # readable archive, or fail before it counts as a backup
+  pg_restore --list "$tmp" >/dev/null || { rm -f "$tmp"; log "dump FAILED: unreadable archive"; return 1; }
+  mv "$tmp" "$out" || { rm -f "$tmp"; log "dump FAILED: mv"; return 1; }
   log "dump ok: $(basename "$out") ($(du -h "$out" | cut -f1))"
   rotate
   offsite || true # a failed copy is reported by `health`, the local dump stands
@@ -118,13 +121,14 @@ offsite() {
 
 offsite_verify() {
   [ -n "$R2_BUCKET" ] || { echo "R2_BUCKET is not set" >&2; return 2; }
-  r2_env
-  name=$(rclone lsf "r2:$R2_BUCKET" --include "$DB-*.dump" --max-age 72h | sort | tail -n 1)
+  r2_env || return 1
+  list=$(rclone lsf "r2:$R2_BUCKET" --include "$DB-*.dump" --max-age 72h) || { log "offsite-verify FAILED: cannot list"; return 1; }
+  name=$(echo "$list" | sort | tail -n 1)
   [ -n "$name" ] || { log "offsite-verify FAILED: no dump of the last 3 days in r2:$R2_BUCKET"; return 1; }
-  tmpd=$(mktemp -d)
-  rclone copyto "r2:$R2_BUCKET/$name" "$tmpd/$name"
+  tmpd=$(mktemp -d) || return 1
+  rclone copyto "r2:$R2_BUCKET/$name" "$tmpd/$name" || { rm -rf "$tmpd"; log "offsite-verify FAILED: download"; return 1; }
   log "offsite-verify: downloaded $name"
-  verify_file "$tmpd/$name"
+  verify_file "$tmpd/$name" || { rm -rf "$tmpd"; log "offsite-verify FAILED: restore of $name"; return 1; }
   rm -rf "$tmpd"
 }
 
@@ -207,9 +211,9 @@ daemon() {
 }
 
 restore_into() { # FILE TARGETDB
-  psql_admin -c "DROP DATABASE IF EXISTS \"$2\""
-  psql_admin -c "CREATE DATABASE \"$2\""
-  pg_restore --no-owner --exit-on-error -d "$2" "$1"
+  psql_admin -c "DROP DATABASE IF EXISTS \"$2\"" || return 1
+  psql_admin -c "CREATE DATABASE \"$2\"" || return 1
+  pg_restore --no-owner --exit-on-error -d "$2" "$1" || return 1
 }
 
 counts() { # DB
@@ -228,10 +232,13 @@ counts() { # DB
 
 verify_file() { # FILE
   scratch="${DB}_restorecheck"
-  restore_into "$1" "$scratch"
+  restore_into "$1" "$scratch" || { psql_admin -c "DROP DATABASE IF EXISTS \"$scratch\"" || true; return 1; }
   log "restored $(basename "$1") into $scratch:"
-  counts "$scratch"
-  psql_admin -c "DROP DATABASE \"$scratch\""
+  c=$(counts "$scratch") || { psql_admin -c "DROP DATABASE \"$scratch\"" || true; return 1; }
+  echo "$c"
+  psql_admin -c "DROP DATABASE \"$scratch\"" || return 1
+  # restored, but the stock does not add up: not a good backup
+  echo "$c" | grep -qx 'balance_mismatches 0' || { log "verify FAILED: balance_mismatches is not 0"; return 1; }
 }
 
 need_file() {
@@ -243,15 +250,17 @@ need_file() {
 cmd="${1:-daemon}"
 case "$cmd" in
   daemon) daemon ;;
-  dump) dump ;;
+  # called in a condition, exactly as the daemon calls them (set -e is off inside): the tests then cover that case
+  dump) dump || exit 1 ;;
   list) ls -lh "$DIR"/"$DB"-*.dump 2>/dev/null || echo "no dumps in $DIR" ;;
   rotate) rotate ;;
   offsite) offsite ;;
-  offsite-verify) offsite_verify ;;
+  offsite-verify) offsite_verify || exit 1 ;;
+  monthly-verify) monthly_verify ;; # what the daemon runs after a dump; for tests
   health) health ;;
   verify)
     need_file "${2:-}"
-    verify_file "$f"
+    verify_file "$f" || exit 1
     ;;
   restore)
     need_file "${2:-}"

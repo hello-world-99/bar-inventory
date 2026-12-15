@@ -111,5 +111,41 @@ fi
 R2_BUCKET= "$PGTOOL" offsite >/dev/null; check "no bucket: offsite is a no-op" $? 0
 check "no bucket: markers cleared" "$(ls -A "$BACKUP_DIR" | grep -c '^\.offsite')" 0
 
+# --- failures inside functions called as `f || …` / `if x=$(f)` are not hidden (reviewer, reply 339 P1)
+if pg_isready -q 2>/dev/null; then
+  new_dir
+  unset R2_BUCKET
+  db=nosuchdb_pgtool_test
+  touch "$BACKUP_DIR/$db-20261201-040000.dump" "$BACKUP_DIR/$db-20261202-040000.dump"
+  PGDATABASE=$db "$PGTOOL" dump >/dev/null 2>&1; rc=$?
+  check "dump of a missing database fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+  check "no new dump, no .partial left" "$(ls -1 "$BACKUP_DIR" | tr '\n' ' ')" "$db-20261201-040000.dump $db-20261202-040000.dump "
+  # the daemon's own call: `dump || log` must log FAILED, not "dump ok"
+  out=$(PGDATABASE=$db sh -c 'set -eu; "$0" dump || echo "caller saw FAILED"' "$PGTOOL" 2>&1)
+  case "$out" in *"dump ok"*) bad "a failed dump is not reported as ok: [$out]" ;; *"caller saw FAILED"*) ok "a failed dump reaches the caller" ;; *) bad "caller: [$out]" ;; esac
+
+  new_dir
+  export PGDATABASE=bar_pgtool_test
+  echo "not a dump" > "$BACKUP_DIR/broken.dump"
+  "$PGTOOL" verify broken.dump >/dev/null 2>&1; rc=$?
+  check "verify of a broken file fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+  check "no scratch database left behind" \
+    "$(psql -X -At -d postgres -c "select count(*) from pg_database where datname = 'bar_pgtool_test_restorecheck'")" 0
+
+  # monthly check from the bucket that cannot work: recorded, health goes red
+  export R2_BUCKET=cinder-backups R2_ACCOUNT_ID= R2_ACCESS_KEY_ID= R2_SECRET_ACCESS_KEY= BACKUP_EVERY_MIN=30
+  "$PGTOOL" offsite-verify >/dev/null 2>&1; rc=$?
+  check "offsite-verify without keys fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+  "$PGTOOL" monthly-verify >/dev/null 2>&1
+  check "failed monthly check is recorded" "$([ -s "$BACKUP_DIR/.verify-failed" ] && echo yes || echo no)" yes
+  check "failed monthly check: month not marked verified" "$([ -e "$BACKUP_DIR/.verified-month" ] && echo yes || echo no)" no
+  touch "$BACKUP_DIR/bar_pgtool_test-20261216-073000.dump"; date > "$BACKUP_DIR/.offsite-ok"
+  "$PGTOOL" health >/dev/null; check "health after a failed monthly check -> unhealthy" $? 1
+  export PGDATABASE=bar
+  unset R2_BUCKET BACKUP_EVERY_MIN
+else
+  echo "skip failure tests: no database"
+fi
+
 if [ "$fails" -gt 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "all passed"
