@@ -34,17 +34,18 @@ function Write-Log([string]$m) {
 }
 
 $tar = Join-Path $dest "incoming.tar.partial"
+$tarExe = Join-Path $env:SystemRoot "System32\tar.exe" # Windows' own tar, not one from Git or elsewhere on PATH
 try {
   # cmd keeps the bytes as they are (a PowerShell pipe would re-encode the archive)
-  cmd /c "ssh -i `"$key`" -o BatchMode=yes -o ConnectTimeout=30 $from > `"$tar`""
+  cmd /c "ssh -T -i `"$key`" -o BatchMode=yes -o ConnectTimeout=30 $from > `"$tar`""
   if ($LASTEXITCODE -ne 0) { throw "ssh to $from failed (exit $LASTEXITCODE)" }
-  $names = @(tar -tf $tar)
+  $names = @(& $tarExe -tf $tar)
   if ($LASTEXITCODE -ne 0) { throw "the received archive is damaged" }
   if ($names.Count -eq 0) { throw "the VPS sent no dumps" }
   foreach ($n in $names) {
     if ($n -notmatch '^[A-Za-z0-9_]+-\d{8}-\d{6}\.dump$') { throw "unexpected name in the archive: $n" }
   }
-  tar -xf $tar -C $dest
+  & $tarExe -xf $tar -C $dest
   if ($LASTEXITCODE -ne 0) { throw "could not unpack the archive" }
   Write-Log "ok: $($names.Count) dumps, newest $(($names | Sort-Object)[-1])"
 } catch {
