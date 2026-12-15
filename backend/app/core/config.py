@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     # brings it back together with the UI.
     rate_auto_update: bool = False
 
+    # Set on a machine the app has moved away from (README, "Two copies"): its database is an old copy, so the
+    # backend must not serve it. `python -m app.cli guard` (first step of the container) stops the start.
+    moved_to: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

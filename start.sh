@@ -26,6 +26,15 @@ if [ ! -f .env ]; then
   echo "Created .env with random secrets."
 fi
 
+# The app has moved to another machine (README, "Two copies"): this copy's database is old, never start it.
+moved=$(sed -n 's/^MOVED_TO=\([^[:space:]]\{1,\}\).*/\1/p' .env | head -n 1)
+if [ -n "$moved" ]; then
+  echo "The app has moved: $moved"
+  echo "This machine keeps only an old copy of the data and does not start it, so that nobody enters data here."
+  echo "To bring it back here on purpose, see README, 'Two copies' (rollback)."
+  exit 1
+fi
+
 # Compose prefers HTTP_PORT from the environment over .env: do the same.
 port=${HTTP_PORT:-$(sed -n 's/^HTTP_PORT=\([0-9][0-9]*\).*/\1/p' .env | head -n 1)}
 url="http://localhost:${port:-8080}"

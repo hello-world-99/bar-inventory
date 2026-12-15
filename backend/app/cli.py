@@ -1,6 +1,7 @@
 """Management commands.
 
     python -m app.cli create-admin <username>   # prompts for the password
+    python -m app.cli guard                     # exits 1 when MOVED_TO is set: this copy must not start
     python -m app.cli bootstrap                 # creates the first admin from env when no users exist
     python -m app.cli seed-example              # example data: one POS day from the owner's Excel, written off
     python -m app.cli recipes check             # which bar recipes can be offered as norms, and what is missing
@@ -53,12 +54,23 @@ def bootstrap() -> None:
     create_admin(s.initial_admin_username, s.initial_admin_password)
 
 
+def guard() -> None:
+    moved_to = get_settings().moved_to.strip()
+    if moved_to:
+        sys.exit(
+            f"MOVED_TO is set in .env: the app now runs at {moved_to}, and this database is an old copy.\n"
+            "Not starting, so that nobody enters data here (README, 'Two copies')."
+        )
+
+
 def main(argv: list[str]) -> None:
     if len(argv) >= 2 and argv[0] == "create-admin":
         pw = getpass.getpass("Password: ")
         if len(pw) < 8 or pw != getpass.getpass("Repeat: "):
             sys.exit("Passwords must match and be at least 8 characters")
         create_admin(argv[1], pw)
+    elif argv[:1] == ["guard"]:
+        guard()
     elif argv[:1] == ["bootstrap"]:
         bootstrap()
     elif argv[:1] == ["seed-example"]:

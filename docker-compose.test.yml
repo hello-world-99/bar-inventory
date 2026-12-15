@@ -15,3 +15,20 @@ services:
       db:
         condition: service_healthy
     profiles: ["test"]
+
+  # pgtool.sh (backups): retention tiers, health, a failed off-site copy. Temporary folder; one read-only pg_dump.
+  #   docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm backup-tests
+  backup-tests:
+    build: ./backup
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-bar}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-bar}
+    volumes:
+      - ./backup/test_pgtool.sh:/test_pgtool.sh:ro
+    command: ["sh", "/test_pgtool.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["test"]

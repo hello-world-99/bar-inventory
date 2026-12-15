@@ -31,6 +31,15 @@ if (-not (Test-Path ".env")) {
   [System.IO.File]::WriteAllText((Join-Path (Get-Location) ".env"), ($envText -replace "`r`n", "`n"))
 }
 
+# The app has moved to another machine (README, "Two copies"): this copy's database is old, never start it.
+$moved = Select-String -Path ".env" -Pattern '^MOVED_TO=(\S+)' | Select-Object -First 1
+if ($moved) {
+  Write-Host "The app has moved: $($moved.Matches[0].Groups[1].Value)" -ForegroundColor Yellow
+  Write-Host "This computer keeps only an old copy of the data and does not start it, so that nobody enters data here."
+  Write-Host "To bring it back here on purpose, see README, 'Two copies' (rollback)."
+  exit 1
+}
+
 $port = "8080"
 $m = Select-String -Path ".env" -Pattern '^HTTP_PORT=(\d+)' | Select-Object -First 1
 if ($m) { $port = $m.Matches[0].Groups[1].Value }

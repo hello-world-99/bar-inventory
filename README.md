@@ -115,6 +115,27 @@ Rate limiting keys on the client address: Caddy passes it in `X-Forwarded-For`, 
 
 IPv6: do not create an AAAA record for the domain unless Docker is set up to keep IPv6 client addresses (`"ip6tables": true, "userland-proxy": false` in `/etc/docker/daemon.json`). Otherwise all IPv6 visitors share one address and one login rate-limit bucket.
 
+## VPS behind the Cloudflare tunnel (the bar's live setup)
+
+The app runs on a small VPS (AWS Lightsail, Seoul, Ubuntu 24.04) and is reached only through the Cloudflare tunnel: the server accepts no web traffic, only ssh by key. `cloudflared` connects out to Cloudflare.
+
+- **Setup** (once, repeatable): `sudo sh deploy/vps-setup.sh [backup-pull.pub]` on the server. It creates the user `deploy`, closes ssh to keys only (no root, no passwords), lets in only 22/tcp with `ufw` (IPv4 and IPv6), turns on security updates without automatic reboots and `fail2ban`, adds 2 GB swap, installs Docker. The optional key file gets the user `backup-pull`, which can only receive a tar of recent dumps (`deploy/backup-export.sh`) for the PC copy.
+- **Code** lives in `/opt/cinder`, owned by `deploy`; no git on the server. From the PC: `git archive HEAD | ssh deploy@<ip> "tar -x -C /opt/cinder"`, then `docker compose up -d --build` there. `.env` and `backend/app/data/recipes.local.json` are not in git: copy them with `scp`, `chmod 600 .env`.
+- **Never publish ports on the VPS.** Docker writes its own firewall rules and bypasses `ufw`: a published port is open to the internet whatever `ufw` says. Keep `web` on `127.0.0.1` (do not set `BIND_ADDR`), add no `ports:`, and do not use `docker-compose.prod.yml` there. Check after changes: `sudo ss -tlnp` shows nothing but ssh on a public address.
+- **Backups** on the VPS: `BACKUP_EVERY_MIN=30`, `BACKUP_KEEP_ALL_HOURS=48`, `BACKUP_KEEP_DAYS=30`, plus the R2 copy and the PC copy (see "Backups").
+
+### Two copies
+
+The app must run on **one** machine. Two machines with the same tunnel token do not conflict: Cloudflare splits the visitors between them, and each writes into its own database, so stock silently diverges. After moving to the VPS, the PC:
+
+1. loses the tunnel token: the lines `COMPOSE_PROFILES`, `TUNNEL_ARGS` and `TUNNEL_TOKEN` are **deleted** from its `.env` (not commented out). Without the token it cannot join the tunnel at all;
+2. gets `MOVED_TO=https://cinderbar.app` in `.env`. Then `start.bat` / `start.sh` refuse to start, and the backend refuses too (`python -m app.cli guard`, the first step of its container), also when started with plain `docker compose up`;
+3. is stopped (`docker compose stop`); its database stays as a cold copy.
+
+Check after the move: the tunnel `bar-inventory` in Cloudflare (Zero Trust → Networks → Tunnels) has exactly **one** connector, with the VPS address as its origin IP.
+
+**Rollback to the PC** is the same procedure the other way: on the VPS `docker compose stop`, dump, delete the tunnel lines from its `.env` and set `MOVED_TO`; on the PC restore that dump (`pgtool restore`), put the tunnel lines back, delete `MOVED_TO`, and start.
+
 ## Tests
 
 ```bash
@@ -123,6 +144,12 @@ docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm tests
 
 Tests use a separate database `<POSTGRES_DB>_test` on the same Postgres server and refuse to run against any database whose name does not end in `_test`.
 Each run truncates that database, so two runs at the same time (for example a developer and CI) must not share it: give the second one its own, e.g. `-e TEST_DATABASE_URL=postgresql+psycopg://…/bar_ci_test`.
+
+Backup script (`backup/pgtool.sh`: retention, health, a failed R2 copy):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm backup-tests
+```
 
 Frontend type check, unit tests and build (no local Node needed):
 
@@ -134,13 +161,14 @@ When testing login limits against a running instance, use non-existent usernames
 
 ## Backups
 
-The `backup` service dumps the database every day at `BACKUP_AT` (time zone `TZ`, default 04:00 UTC) into `./backups` on the host, and once on start if the newest dump is older than a day. Each dump is checked to be a readable archive before it counts. Dumps older than `BACKUP_KEEP_DAYS` (14) are deleted, but the newest 7 are always kept.
+The `backup` service dumps the database into `./backups` on the host: once a day at `BACKUP_AT` (time zone `TZ`, default 04:00 UTC), or every `BACKUP_EVERY_MIN` minutes when that is set (30 on the VPS: at :00 and :30), and once on start if the newest dump is older than one interval. Each dump is checked to be a readable archive before it counts.
 
-**A copy on the same disk is not a backup.** Copy `./backups` off the server every day, for example with [rclone](https://rclone.org) to any cloud storage, from the host's crontab half an hour after `BACKUP_AT`:
+Kept: every dump younger than `BACKUP_KEEP_ALL_HOURS` (48), then the first dump of each day (the day in `TZ`) younger than `BACKUP_KEEP_DAYS` (14; 30 on the VPS), and always the newest 7 whatever their age. Files with other names are never deleted.
 
-```
-30 4 * * * rclone copy /opt/bar-inventory/backups remote:bar-backups --max-age 48h
-```
+**A copy on the same disk is not a backup.** Two off-site copies:
+
+- **Cloudflare R2.** With `R2_BUCKET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` in `.env` (API token "Object Read & Write" for that bucket only) every dump is copied there right after it is made; a copy missed while the network was down goes with the next one. Files are never rewritten, so a **bucket lock** (retention rule, e.g. 30 days) keeps them safe even from someone who steals the token; a lifecycle rule deletes them after 90 days. Once a month the service downloads the newest dump from the bucket and restores it into a scratch database (`pgtool offsite-verify`).
+- **The owner's PC.** `scripts\pull-backups.ps1 -Install` (once) schedules a daily copy at 09:00 and at sign-in into `backups-vps\`: the newest dump and the first one of each of the last 8 days, kept 30 days. It uses the key `~\.ssh\cinder_backup_pull`, which can do nothing on the server but receive that copy, and `BACKUP_PULL_FROM=backup-pull@<ip>` in the PC's `.env`. Its log is `backups-vps\pull.log`.
 
 Restore a copy from elsewhere by putting the file into `./backups` and running `restore` below.
 
@@ -148,6 +176,8 @@ Restore a copy from elsewhere by putting the file into `./backups` and running `
 docker compose exec backup pgtool dump                 # make a dump now
 docker compose exec backup pgtool list
 docker compose exec backup pgtool verify bar-20261125-040000.dump   # restore into a scratch database, show row counts, drop it
+docker compose exec backup pgtool health               # why the service is unhealthy
+docker compose exec backup pgtool offsite-verify       # restore the newest dump from R2 into a scratch database
 ```
 
 Restore (replaces the live data; the current database is kept under a `bar_before_<time>` name until you drop it):
@@ -158,6 +188,6 @@ docker compose exec backup pgtool restore bar-20261125-040000.dump --yes
 docker compose start backend
 ```
 
-Once a week, run `docker compose ps`: the `backup` service turns **unhealthy** when no dump has succeeded for more than 26 hours (see `docker compose logs backup` for the reason).
+Once a week, run `docker compose ps`: the `backup` service turns **unhealthy** when no dump has succeeded for three intervals (26 hours for a daily dump), when the copy to R2 is failing or has not succeeded for that long, or when the monthly restore from R2 failed. `docker compose exec backup pgtool health` says which.
 
 `verify` and `restore` print row counts and `balance_mismatches`, which must be 0.
