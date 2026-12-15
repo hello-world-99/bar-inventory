@@ -5,7 +5,9 @@ if (-not $id) {
   Write-Host "The public link is off: put COMPOSE_PROFILES=tunnel into .env and run start.bat"
   exit 1
 }
-$log = (docker compose logs tunnel 2>&1 | Out-String)
+# only this run of the container: after `docker compose restart tunnel` the log still holds the previous address
+$since = docker inspect -f '{{.State.StartedAt}}' $id
+$log = (docker compose logs --since $since tunnel 2>&1 | Out-String)
 $found = [regex]::Matches($log, 'https://[a-z0-9-]+\.trycloudflare\.com')
 if ($found.Count -gt 0) {
   Write-Host ("Public link: " + $found[$found.Count - 1].Value)
