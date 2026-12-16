@@ -19,6 +19,8 @@ class Perm(str, enum.Enum):
     inventory_review = "inventory_review"  # see expected/discrepancies, complete, cancel
     manage_users = "manage_users"
     manage_settings = "manage_settings"
+    shopping_fill = "shopping_fill"  # daily shopping checklist: mark, tick "bought", history (owner: every role)
+    manage_shopping = "manage_shopping"  # its stores and items: admin and manager (reply 355)
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
@@ -34,6 +36,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
             Perm.inventory_count,
             Perm.inventory_review,  # owner, reply 112: staff see discrepancies, complete and cancel counts
             Perm.reverse_document,  # owner, reply 112: reversals and corrections of written-off POS days
+            Perm.shopping_fill,  # owner, reply 355: "all roles fill it in"
         }
     ),
 }

@@ -15,7 +15,9 @@ export type Permission =
   | "inventory_count"
   | "inventory_review"
   | "manage_users"
-  | "manage_settings";
+  | "manage_settings"
+  | "shopping_fill"
+  | "manage_shopping";
 
 export interface User {
   id: number;

@@ -22,7 +22,8 @@
     "sales": "POS reports (Excel)",
     "posItems": "POS norms",
     "barMeasures": "Glasses & measures",
-    "storage": "Stock"
+    "storage": "Stock",
+    "shopping": "Shopping list"
   },
   "common": {
     "save": "Save",
@@ -660,5 +661,48 @@
     "view": "View",
     "place": "Place",
     "none": "No locations yet: an administrator creates them under Locations."
+  },
+  "shopping": {
+    "title": "Daily shopping list",
+    "view": "View",
+    "tabs": {
+      "check": "Checklist",
+      "list": "To buy",
+      "week": "History",
+      "catalog": "Stores & items"
+    },
+    "earlier": "Earlier",
+    "later": "Later",
+    "today": "Today",
+    "progress": "{{done}} of {{total}} marked",
+    "markedBy": "{{who}}, {{when}}",
+    "boughtBy": "bought: {{who}}",
+    "left": "left",
+    "leftN": "{{n}} left",
+    "markFirst": "Mark V or X first",
+    "note": "Note",
+    "notePlaceholder": "e.g. Cass, Cass lemon",
+    "nothingToBuy": "Nothing marked to buy for this day.",
+    "earlierTitle": "Not bought from earlier days",
+    "earlierHint": "Marked to buy in the last 7 days and not bought, unless marked again since. Ticking one records it on its own day.",
+    "item": "Item",
+    "legend": "V = buy, X = not needed, letters = the variant, #n = how many are left, * = a note; green = bought. Hover a cell for who and when.",
+    "catalogHint": "Stores and items of the checklist, in the order of the paper. Hidden ones disappear from the checklist but stay in the history.",
+    "storeName": "Store",
+    "storeNote": "Note for this store (e.g. No Sunday)",
+    "newStore": "New store",
+    "newItem": "New item",
+    "kind": "Mark",
+    "kinds": {
+      "check": "V / X",
+      "variant": "Variants",
+      "count": "V / X + left"
+    },
+    "variants": "Variants, e.g. T/CZ",
+    "moveTo": "Store",
+    "up": "Move up",
+    "down": "Move down",
+    "hide": "Hide",
+    "show": "Show"
   }
 }

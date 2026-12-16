@@ -17,6 +17,7 @@ import { PosItemsPage } from "./pages/sales/PosItemsPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { SalesReportPage } from "./pages/sales/SalesReportPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ShoppingPage } from "./pages/shopping/ShoppingPage";
 import { SitePage, ToFirstSite } from "./pages/SitePage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -69,6 +70,14 @@ export function App() {
         <Route path="pos-items" element={<PosItemsPage />} />
         <Route path="bar-measures" element={<BarMeasuresPage />} />
         <Route path="journal" element={<JournalPage />} />
+        <Route
+          path="shopping"
+          element={
+            <RequirePerm perm="shopping_fill">
+              <ShoppingPage />
+            </RequirePerm>
+          }
+        />
         <Route path="products" element={<ToFirstSite tab="products" />} />
         <Route path="locations" element={<LocationsPage />} />
         <Route

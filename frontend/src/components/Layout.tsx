@@ -12,6 +12,7 @@ import {
   PackagePlus,
   Receipt,
   Settings,
+  ShoppingCart,
   Users,
   Warehouse,
   X,
@@ -54,6 +55,7 @@ const sections: { key: string; items: NavItem[] }[] = [
   {
     key: "operations",
     items: [
+      { to: "/shopping", key: "shopping", icon: ShoppingCart, perm: "shopping_fill" }, // daily shopping checklist (reply 355)
       { to: "/deliveries", key: "receipts", icon: PackagePlus },
       { to: "/transfers", key: "transfers", icon: ArrowLeftRight },
       { to: "/journal", key: "journal", icon: BookOpen },
