@@ -1,4 +1,4 @@
-/** Daily shopping checklist (owner, agent-room replies 355-357): types and small pure helpers. */
+/** Daily shopping checklist, one per site (owner, agent-room replies 355-358): types and small pure helpers. */
 
 export type ShopMarkKind = "check" | "variant" | "count";
 export type ShopMarkStatus = "buy" | "skip";
@@ -14,6 +14,7 @@ export interface ShopItem {
 
 export interface ShopStore {
   id: number;
+  site_id: number;
   name: string;
   note: string;
   is_active: boolean;
@@ -40,12 +41,14 @@ export interface ShopBlock {
 }
 
 export interface ShopDay {
+  site_id: number;
   business_date: string;
   today: string;
   stores: ShopBlock[];
 }
 
 export interface ShopList {
+  site_id: number;
   business_date: string;
   today: string;
   stores: ShopBlock[];
@@ -53,6 +56,7 @@ export interface ShopList {
 }
 
 export interface ShopWeek {
+  site_id: number;
   days: string[];
   today: string;
   stores: { store: ShopStore; rows: { item: ShopItem; marks: (ShopMark | null)[] }[] }[];

@@ -4,19 +4,19 @@ Revision ID: 0026
 Revises: 0025
 Create Date: 2026-12-16
 
-- shop_stores, shop_items: a list of their own, not linked to the stock catalog. Hidden, never deleted.
+- shop_stores (per site: reply 358, variant (b)), shop_items: a list of their own, not linked to the stock catalog.
+  Hidden, never deleted. A store name is unique within its site.
   shop_items.variants: the variant codes of an item (T/CZ); not empty exactly when mark_kind = 'variant'.
 - shop_marks: one mark per item and business day (V = buy / X = skip, chosen variants, how many are left, a note),
   the names as they were when marked, and "bought". "Bought" only on a mark to buy; left_qty is checked in the API
   (it belongs to items of kind 'count').
-- Seeded with the stores and items of the paper, in its order (app/services/shopping_seed.py).
+- Not seeded: the owner fills each site's list (reply 358, "do not fill"). The paper's list is ready in
+  app/services/shopping_seed.py for when the owner names its site.
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
-
-from app.services import shopping_seed
 
 revision = "0026"
 down_revision = "0025"
@@ -35,13 +35,14 @@ def upgrade() -> None:
     op.create_table(
         "shop_stores",
         sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("site_id", sa.Integer, sa.ForeignKey("sites.id"), nullable=False),
         sa.Column("name", sa.String(64), nullable=False),
         sa.Column("note", sa.Text, nullable=False, server_default=""),
         sa.Column("sort_order", sa.Integer, nullable=False, server_default="0"),
         sa.Column("is_active", sa.Boolean, nullable=False, server_default=sa.true()),
         sa.CheckConstraint("btrim(name) <> ''", name="ck_shop_stores_name"),
     )
-    op.create_index("uq_shop_stores_name", "shop_stores", [sa.text("lower(name)")], unique=True)
+    op.create_index("uq_shop_stores_site_name", "shop_stores", ["site_id", sa.text("lower(name)")], unique=True)
 
     op.create_table(
         "shop_items",
@@ -78,8 +79,6 @@ def upgrade() -> None:
         sa.CheckConstraint("left_qty IS NULL OR left_qty >= 0", name="ck_shop_marks_left_qty"),
     )
     op.create_index("ix_shop_marks_item_day", "shop_marks", ["item_id", "business_date"])
-
-    shopping_seed.seed(bind)
 
 
 def downgrade() -> None:

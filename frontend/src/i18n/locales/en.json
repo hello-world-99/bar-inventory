@@ -687,7 +687,7 @@
     "earlierHint": "Marked to buy in the last 7 days and not bought, unless marked again since. Ticking one records it on its own day.",
     "item": "Item",
     "legend": "V = buy, X = not needed, letters = the variant, #n = how many are left, * = a note; green = bought. Hover a cell for who and when.",
-    "catalogHint": "Stores and items of the checklist, in the order of the paper. Hidden ones disappear from the checklist but stay in the history.",
+    "catalogHint": "This site's stores and items, in the order of its paper. Hidden ones disappear from the checklist but stay in the history.",
     "storeName": "Store",
     "storeNote": "Note for this store (e.g. No Sunday)",
     "newStore": "New store",
@@ -703,6 +703,9 @@
     "up": "Move up",
     "down": "Move down",
     "hide": "Hide",
-    "show": "Show"
+    "show": "Show",
+    "site": "Site",
+    "noSite": "There is no active site.",
+    "emptySite": "This site has no stores or items on its shopping list yet."
   }
 }

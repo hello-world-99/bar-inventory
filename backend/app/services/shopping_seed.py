@@ -1,9 +1,8 @@
-"""Stores and items of the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-357), seeded by
-migration 0026.
+"""Stores and items of the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-358), for one site.
 
-Plain SQL on a connection, so the migration does not depend on later ORM models; the tests run it after a TRUNCATE
-where they need it. Idempotent: a store or item that exists (same name, case ignored) is left alone, so the owner's
-own edits survive.
+Not run by migration 0026: each site has its own list and the owner said "do not fill" (reply 358). It is the
+paper's list ready for when the owner names its site, and the tests' realistic list. Plain SQL on a connection.
+Idempotent: a store or item that exists in that site (same name, case ignored) is left alone.
 """
 
 from sqlalchemy import Connection, text
@@ -46,14 +45,15 @@ STORES: list[tuple[str, str, list[tuple[str, tuple[str, ...] | str]]]] = [
 ]
 
 
-def seed(conn: Connection) -> None:
+def seed(conn: Connection, site_id: int) -> None:
     for s_order, (store, note, items) in enumerate(STORES, 1):
         conn.execute(
-            text("INSERT INTO shop_stores (name, note, sort_order) SELECT CAST(:n AS text), CAST(:note AS text), :o "
-                 "WHERE NOT EXISTS (SELECT 1 FROM shop_stores WHERE lower(name) = lower(CAST(:n AS text)))"),
-            {"n": store, "note": note, "o": s_order},
+            text("INSERT INTO shop_stores (site_id, name, note, sort_order) SELECT :site, CAST(:n AS text), CAST(:note AS text), :o "
+                 "WHERE NOT EXISTS (SELECT 1 FROM shop_stores WHERE site_id = :site AND lower(name) = lower(CAST(:n AS text)))"),
+            {"site": site_id, "n": store, "note": note, "o": s_order},
         )
-        store_id = conn.scalar(text("SELECT id FROM shop_stores WHERE lower(name) = lower(CAST(:n AS text))"), {"n": store})
+        store_id = conn.scalar(text("SELECT id FROM shop_stores WHERE site_id = :site AND lower(name) = lower(CAST(:n AS text))"),
+                               {"site": site_id, "n": store})
         for i_order, (name, variants) in enumerate(items, 1):
             kind = "count" if variants == "#" else "variant" if variants else "check"
             conn.execute(

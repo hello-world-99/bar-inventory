@@ -1,4 +1,6 @@
-"""Daily shopping checklist (owner, agent-room replies 355-357). See app/models/shopping.py.
+"""Daily shopping checklist (owner, agent-room replies 355-358). See app/models/shopping.py.
+
+Each site has its own stores, items and marks (reply 358, variant (b)); every view takes the site.
 
 Rules agreed with the reviewer (reply 357):
   P1  the day is the business day of the settings (sales.current_business_day): marks for a later day are refused;
@@ -19,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from app.models import ShopItem, ShopMark, ShopMarkKind, ShopMarkStatus, ShopStore, User
+from app.models import ShopItem, ShopMark, ShopMarkKind, ShopMarkStatus, ShopStore, Site, User
 from app.services import sales
 from app.services.posting import error
 
@@ -42,10 +44,19 @@ def check_day(db: Session, day: date) -> date:
     return t
 
 
+def site(db: Session, site_id: int) -> Site:
+    s = db.get(Site, site_id)
+    if s is None:
+        raise error(404, "Unknown site", "unknown_site")
+    return s
+
+
 # ---------------------------------------------------------------- catalog
-def stores(db: Session, *, hidden: bool) -> list[tuple[ShopStore, list[ShopItem]]]:
-    q = select(ShopStore).order_by(ShopStore.sort_order, ShopStore.id)
-    iq = select(ShopItem).order_by(ShopItem.sort_order, ShopItem.id)
+def stores(db: Session, site_id: int, *, hidden: bool) -> list[tuple[ShopStore, list[ShopItem]]]:
+    site(db, site_id)
+    q = select(ShopStore).where(ShopStore.site_id == site_id).order_by(ShopStore.sort_order, ShopStore.id)
+    iq = (select(ShopItem).join(ShopStore, ShopStore.id == ShopItem.store_id).where(ShopStore.site_id == site_id)
+          .order_by(ShopItem.sort_order, ShopItem.id))
     if not hidden:
         q = q.where(ShopStore.is_active)
         iq = iq.where(ShopItem.is_active)
@@ -92,8 +103,11 @@ def _next_order(db: Session, model, *where) -> int:
     return (db.scalar(select(func.max(model.sort_order)).where(*where)) or 0) + 1
 
 
-def create_store(db: Session, name: str, note: str) -> ShopStore:
-    s = ShopStore(name=_name(name, 64), note=note.strip(), sort_order=_next_order(db, ShopStore), is_active=True)
+def create_store(db: Session, site_id: int, name: str, note: str) -> ShopStore:
+    if not site(db, site_id).is_active:
+        raise error(422, "This site is archived", "inactive_site")
+    s = ShopStore(site_id=site_id, name=_name(name, 64), note=note.strip(),
+                  sort_order=_next_order(db, ShopStore, ShopStore.site_id == site_id), is_active=True)
     db.add(s)
     _commit(db)
     return s
@@ -128,8 +142,11 @@ def update_item(db: Session, item_id: int, changes: dict) -> ShopItem:
     if it is None:
         raise error(404, "Unknown item", "not_found")
     if "store_id" in changes and changes["store_id"] != it.store_id:
-        if db.get(ShopStore, changes["store_id"]) is None:
+        to = db.get(ShopStore, changes["store_id"])
+        if to is None:
             raise error(422, "Unknown store", "unknown_store")
+        if to.site_id != db.get(ShopStore, it.store_id).site_id:  # its marks stay in their site's history
+            raise error(422, "An item moves only between the stores of its site", "other_site")
         it.store_id = changes["store_id"]
         it.sort_order = _next_order(db, ShopItem, ShopItem.store_id == it.store_id)  # to the end of its new store
     if "name" in changes:
@@ -151,8 +168,7 @@ def move(db: Session, model, obj_id: int, up: bool) -> None:
     if obj is None:
         raise error(404, "Not found", "not_found")
     q = select(model).order_by(model.sort_order, model.id).with_for_update()
-    if model is ShopItem:
-        q = q.where(ShopItem.store_id == obj.store_id)
+    q = q.where(ShopItem.store_id == obj.store_id) if model is ShopItem else q.where(ShopStore.site_id == obj.site_id)
     rows = list(db.scalars(q))
     i = next(n for n, r in enumerate(rows) if r.id == obj_id)
     j = i - 1 if up else i + 1
@@ -175,7 +191,7 @@ def set_mark(db: Session, user: User, day: date, item_id: int, status: ShopMarkS
     if item is None:
         raise error(404, "Unknown item", "not_found")
     store = db.get(ShopStore, item.store_id)
-    if not (item.is_active and store.is_active) and _cell(db, day, item_id) is None:
+    if not (item.is_active and store.is_active and site(db, store.site_id).is_active) and _cell(db, day, item_id) is None:
         raise error(409, "This item is hidden; it cannot be marked again", "hidden_item")
 
     wanted = {v.lower() for v in variants}
@@ -249,21 +265,30 @@ def _blocks(db: Session, pairs: list[tuple[ShopItem, ShopMark | None]]) -> list[
     return list(out.values())
 
 
-def checklist(db: Session, day: date) -> list[StoreBlock]:
+def _of_site(site_id: int):
+    return ShopItem.store_id.in_(select(ShopStore.id).where(ShopStore.site_id == site_id))
+
+
+def checklist(db: Session, site_id: int, day: date) -> list[StoreBlock]:
     """Active items, and hidden ones that have a mark that day (reply 357, N2)."""
-    marks = {m.item_id: m for m in db.scalars(select(ShopMark).where(ShopMark.business_date == day))}
+    site(db, site_id)
+    marks = {m.item_id: m for m in db.scalars(select(ShopMark).join(ShopItem, ShopItem.id == ShopMark.item_id)
+                                              .where(ShopMark.business_date == day, _of_site(site_id)))}
     items = db.scalars(select(ShopItem).join(ShopStore, ShopStore.id == ShopItem.store_id).where(
-        or_(ShopItem.is_active & ShopStore.is_active, ShopItem.id.in_(marks.keys()))))
+        ShopStore.site_id == site_id, or_(ShopItem.is_active & ShopStore.is_active, ShopItem.id.in_(marks.keys()))))
     return _blocks(db, [(it, marks.get(it.id)) for it in items])
 
 
-def shopping_list(db: Session, day: date) -> tuple[list[StoreBlock], list[StoreBlock]]:
+def shopping_list(db: Session, site_id: int, day: date) -> tuple[list[StoreBlock], list[StoreBlock]]:
     """(the day's marks to buy, P4 carried from earlier days), each by store."""
+    site(db, site_id)
     now_rows = list(db.execute(select(ShopItem, ShopMark).join(ShopMark, ShopMark.item_id == ShopItem.id)
-                               .where(ShopMark.business_date == day, ShopMark.status == ShopMarkStatus.buy)).tuples())
+                               .where(ShopMark.business_date == day, ShopMark.status == ShopMarkStatus.buy,
+                                      _of_site(site_id))).tuples())
     later = aliased(ShopMark)
     carried = list(db.execute(
         select(ShopItem, ShopMark).join(ShopMark, ShopMark.item_id == ShopItem.id).where(
+            _of_site(site_id),
             ShopMark.status == ShopMarkStatus.buy,
             ShopMark.business_date >= day - timedelta(days=CARRY_DAYS),
             ShopMark.business_date < day,
@@ -275,14 +300,16 @@ def shopping_list(db: Session, day: date) -> tuple[list[StoreBlock], list[StoreB
     return _blocks(db, now_rows), _blocks(db, carried)
 
 
-def week(db: Session, start: date) -> tuple[list[date], list[StoreBlock], dict[tuple[int, date], ShopMark]]:
+def week(db: Session, site_id: int, start: date) -> tuple[list[date], list[StoreBlock], dict[tuple[int, date], ShopMark]]:
     """Seven days from `start` (the UI passes a Monday, like the paper): active items and those marked that week."""
+    site(db, site_id)
     days = [start + timedelta(days=n) for n in range(7)]
     marks = {(m.item_id, m.business_date): m for m in db.scalars(
-        select(ShopMark).where(ShopMark.business_date >= days[0], ShopMark.business_date <= days[-1]))}
+        select(ShopMark).join(ShopItem, ShopItem.id == ShopMark.item_id)
+        .where(ShopMark.business_date >= days[0], ShopMark.business_date <= days[-1], _of_site(site_id)))}
     marked = {item_id for item_id, _ in marks}
     items = db.scalars(select(ShopItem).join(ShopStore, ShopStore.id == ShopItem.store_id).where(
-        or_(ShopItem.is_active & ShopStore.is_active, ShopItem.id.in_(marked))))
+        ShopStore.site_id == site_id, or_(ShopItem.is_active & ShopStore.is_active, ShopItem.id.in_(marked))))
     return days, _blocks(db, [(it, None) for it in items]), marks
 
 

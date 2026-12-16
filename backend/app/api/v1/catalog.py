@@ -28,6 +28,9 @@ from app.models import (
     ProductLocationMin,
     SalesImport,
     SalesImportUsage,
+    ShopItem,
+    ShopMark,
+    ShopStore,
     Site,
     StockBalance,
     StockDocument,
@@ -298,6 +301,7 @@ def _site_in_use(db: Session, site_id: int, places: list[int]) -> str | None:
         ("POS days", exists().where(or_(SalesImport.site_id == site_id, SalesImport.location_id.in_(places)))),
         ("POS days", exists().where(SalesImportUsage.location_id.in_(places))),
         ("stock", exists().where(StockBalance.location_id.in_(places), StockBalance.qty_base != 0)),
+        ("shopping list", exists().where(ShopMark.item_id == ShopItem.id, ShopItem.store_id == ShopStore.id, ShopStore.site_id == site_id)),
     ]
     found = [name for name, cond in checks if db.scalar(select(cond))]
     return ", ".join(dict.fromkeys(found)) or None
@@ -316,6 +320,10 @@ def delete_site(site_id: int, _: SiteAdmin, db: DbSession) -> None:
         db.execute(delete(ProductLocationMin).where(ProductLocationMin.location_id.in_(places)))
         db.execute(delete(StockBalance).where(StockBalance.location_id.in_(places)))  # zero rows only, checked above
         db.execute(delete(Location).where(Location.id.in_(places)))
+    # its shopping stores and items without a single mark (checked above) go with it
+    stores = select(ShopStore.id).where(ShopStore.site_id == site_id).scalar_subquery()
+    db.execute(delete(ShopItem).where(ShopItem.store_id.in_(stores)))
+    db.execute(delete(ShopStore).where(ShopStore.site_id == site_id))
     db.delete(site)
     _commit(db)
 

@@ -4,6 +4,7 @@ import { useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } f
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
+import { useSites } from "@/components/pickers";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -28,7 +29,7 @@ import {
 import { Segmented } from "../SitePage";
 
 /**
- * Daily shopping checklist after the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-357).
+ * Daily shopping checklist after the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-358), one per site.
  * Everyone fills in today's checklist (V / X, a variant, how many are left); the marks to buy make the shopping list,
  * where each is ticked "bought"; the history shows a week like the paper; admin and manager edit stores and items.
  */
@@ -42,6 +43,8 @@ export function ShoppingPage() {
   const raw = params.get("tab");
   const tab: Tab = raw === "list" || raw === "week" || (raw === "catalog" && editor) ? raw : "check";
   const day = params.get("day");
+  const sites = useSites().data;
+  const siteId = sites?.find((x) => String(x.id) === params.get("site"))?.id ?? sites?.[0]?.id ?? null;
   const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
     if (value === null) next.delete(key);
@@ -52,7 +55,15 @@ export function ShoppingPage() {
   return (
     <>
       <PageHeader title={t("shopping.title")} />
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        {sites && sites.length > 1 && siteId !== null && (
+          <Segmented
+            label={t("shopping.site")}
+            value={String(siteId)}
+            options={sites.map((x) => ({ value: String(x.id), label: x.name }))}
+            onChange={(v) => set("site", v)}
+          />
+        )}
         <Segmented
           label={t("shopping.view")}
           value={tab}
@@ -65,10 +76,16 @@ export function ShoppingPage() {
           onChange={(v) => set("tab", v === "check" ? null : v)}
         />
       </div>
-      {tab === "check" && <Checklist day={day} onDay={(d) => set("day", d)} />}
-      {tab === "list" && <ShoppingList day={day} onDay={(d) => set("day", d)} />}
-      {tab === "week" && <WeekGrid day={day} onDay={(d) => set("day", d)} />}
-      {tab === "catalog" && <Catalog />}
+      {siteId === null ? (
+        <p className="text-sm text-zinc-500">{sites ? t("shopping.noSite") : t("common.loading")}</p>
+      ) : (
+        <>
+          {tab === "check" && <Checklist key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} onCatalog={editor ? () => set("tab", "catalog") : null} />}
+          {tab === "list" && <ShoppingList key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} />}
+          {tab === "week" && <WeekGrid key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} />}
+          {tab === "catalog" && <Catalog key={siteId} site={siteId} />}
+        </>
+      )}
     </>
   );
 }
@@ -101,11 +118,11 @@ function DayNav({ day, today, onDay, step = 1, label }: { day: string; today: st
 }
 
 // ------------------------------------------------------------------ checklist
-function Checklist({ day, onDay }: { day: string | null; onDay: (d: string | null) => void }) {
+function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string | null; onDay: (d: string | null) => void; onCatalog: (() => void) | null }) {
   const { t } = useTranslation();
   const q = useQuery({
-    queryKey: ["shopping", "day", day ?? "today"],
-    queryFn: () => api<ShopDay>(day ? `/shopping/days/${day}` : "/shopping/today"),
+    queryKey: ["shopping", site, "day", day ?? "today"],
+    queryFn: () => api<ShopDay>(day ? `/shopping/days/${day}?site_id=${site}` : `/shopping/today?site_id=${site}`),
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
@@ -115,7 +132,18 @@ function Checklist({ day, onDay }: { day: string | null; onDay: (d: string | nul
   return (
     <>
       <DayNav day={d.business_date} today={d.today} onDay={onDay} label="" />
-      <p className="mb-3 text-sm text-zinc-600">{t("shopping.progress", { done, total })}</p>
+      {total === 0 ? (
+        <p className="mb-3 text-sm text-zinc-600">
+          {t("shopping.emptySite")}{" "}
+          {onCatalog && (
+            <Button variant="secondary" onClick={onCatalog}>
+              {t("shopping.tabs.catalog")}
+            </Button>
+          )}
+        </p>
+      ) : (
+        <p className="mb-3 text-sm text-zinc-600">{t("shopping.progress", { done, total })}</p>
+      )}
       <div className="space-y-4">
         {d.stores.map((b) => (
           <Card key={b.store.id} className="p-3">
@@ -251,12 +279,12 @@ function CheckRow({ day, item, mark }: { day: string; item: ShopItem; mark: Shop
 }
 
 // --------------------------------------------------------------- shopping list
-function ShoppingList({ day, onDay }: { day: string | null; onDay: (d: string | null) => void }) {
+function ShoppingList({ site, day, onDay }: { site: number; day: string | null; onDay: (d: string | null) => void }) {
   const { t } = useTranslation();
   const fmt = useDateTime();
   const q = useQuery({
-    queryKey: ["shopping", "list", day ?? "today"],
-    queryFn: () => api<ShopList>(`/shopping/list${day ? `?day=${day}` : ""}`),
+    queryKey: ["shopping", site, "list", day ?? "today"],
+    queryFn: () => api<ShopList>(`/shopping/list?site_id=${site}${day ? `&day=${day}` : ""}`),
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
@@ -322,14 +350,14 @@ function BoughtRow({ item, mark, dated }: { item: ShopItem; mark: ShopMark; date
 }
 
 // -------------------------------------------------------------------- history
-function WeekGrid({ day, onDay }: { day: string | null; onDay: (d: string | null) => void }) {
+function WeekGrid({ site, day, onDay }: { site: number; day: string | null; onDay: (d: string | null) => void }) {
   const { t } = useTranslation();
   const fmt = useDateTime();
-  const today = useQuery({ queryKey: ["shopping", "day", "today"], queryFn: () => api<ShopDay>("/shopping/today") }).data?.today;
+  const today = useQuery({ queryKey: ["shopping", site, "day", "today"], queryFn: () => api<ShopDay>(`/shopping/today?site_id=${site}`) }).data?.today;
   const start = mondayOf(day ?? today ?? "");
   const q = useQuery({
-    queryKey: ["shopping", "week", start],
-    queryFn: () => api<ShopWeek>(`/shopping/week?start=${start}`),
+    queryKey: ["shopping", site, "week", start],
+    queryFn: () => api<ShopWeek>(`/shopping/week?site_id=${site}&start=${start}`),
     enabled: !!(day ?? today),
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
@@ -400,9 +428,9 @@ function WeekGrid({ day, onDay }: { day: string | null; onDay: (d: string | null
 }
 
 // -------------------------------------------------------------------- catalog
-function Catalog() {
+function Catalog({ site }: { site: number }) {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["shopping", "catalog"], queryFn: () => api<ShopStore[]>("/shopping/catalog") });
+  const q = useQuery({ queryKey: ["shopping", site, "catalog"], queryFn: () => api<ShopStore[]>(`/shopping/catalog?site_id=${site}`) });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
   return (
@@ -411,7 +439,7 @@ function Catalog() {
       {q.data.map((s) => (
         <StoreCard key={s.id} store={s} stores={q.data} />
       ))}
-      <NewStore />
+      <NewStore site={site} />
     </div>
   );
 }
@@ -571,13 +599,13 @@ function NewItem({ storeId }: { storeId: number }) {
   );
 }
 
-function NewStore() {
+function NewStore({ site }: { site: number }) {
   const { t } = useTranslation();
   const refresh = useRefresh();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const add = useMutation({
-    mutationFn: () => api<ShopStore>("/shopping/stores", { method: "POST", body: { name, note } }),
+    mutationFn: () => api<ShopStore>("/shopping/stores", { method: "POST", body: { site_id: site, name, note } }),
     onSuccess: () => {
       setName("");
       setNote("");

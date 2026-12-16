@@ -1,5 +1,5 @@
-"""Daily shopping checklist and shopping list (owner, agent-room replies 355-357). Every role fills it in; admin and
-manager edit its stores and items. Rules: app/services/shopping.py."""
+"""Daily shopping checklist and shopping list (owner, agent-room replies 355-358), one per site. Every role fills it
+in; admin and manager edit its stores and items. Rules: app/services/shopping.py."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -30,6 +30,7 @@ class ItemOut(BaseModel):
 
 class StoreOut(BaseModel):
     id: int
+    site_id: int
     name: str
     note: str
     is_active: bool
@@ -61,12 +62,14 @@ class BlockOut(BaseModel):
 
 
 class DayOut(BaseModel):
+    site_id: int
     business_date: date
     today: date
     stores: list[BlockOut]
 
 
 class ListOut(BaseModel):
+    site_id: int
     business_date: date
     today: date
     stores: list[BlockOut]  # the day's marks to buy
@@ -84,6 +87,7 @@ class WeekBlockOut(BaseModel):
 
 
 class WeekOut(BaseModel):
+    site_id: int
     days: list[date]
     today: date
     stores: list[WeekBlockOut]
@@ -101,6 +105,7 @@ class BoughtIn(BaseModel):
 
 
 class StoreIn(BaseModel):
+    site_id: int
     name: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=500)
 
@@ -137,7 +142,7 @@ def _item(it: ShopItem) -> ItemOut:
 
 
 def _store(s: ShopStore, items: list[ShopItem] = ()) -> StoreOut:
-    return StoreOut(id=s.id, name=s.name, note=s.note, is_active=s.is_active, items=[_item(i) for i in items])
+    return StoreOut(id=s.id, site_id=s.site_id, name=s.name, note=s.note, is_active=s.is_active, items=[_item(i) for i in items])
 
 
 def _mark(m: ShopMark, names: dict[int, str]) -> MarkOut:
@@ -158,15 +163,15 @@ def _blocks(db, blocks: list[svc.StoreBlock]) -> list[BlockOut]:
 
 # --------------------------------------------------------------- checklist
 @router.get("/days/{day}", response_model=DayOut)
-def get_day(day: date, _: Filler, db: DbSession) -> DayOut:
+def get_day(day: date, site_id: int, _: Filler, db: DbSession) -> DayOut:
     t = svc.check_day(db, day)
-    return DayOut(business_date=day, today=t, stores=_blocks(db, svc.checklist(db, day)))
+    return DayOut(site_id=site_id, business_date=day, today=t, stores=_blocks(db, svc.checklist(db, site_id, day)))
 
 
 @router.get("/today", response_model=DayOut)
-def get_today(_: Filler, db: DbSession) -> DayOut:
+def get_today(site_id: int, _: Filler, db: DbSession) -> DayOut:
     t = svc.today(db)
-    return DayOut(business_date=t, today=t, stores=_blocks(db, svc.checklist(db, t)))
+    return DayOut(site_id=site_id, business_date=t, today=t, stores=_blocks(db, svc.checklist(db, site_id, t)))
 
 
 @router.put("/days/{day}/items/{item_id}", response_model=MarkOut)
@@ -188,34 +193,34 @@ def put_bought(day: date, item_id: int, body: BoughtIn, user: Filler, db: DbSess
 
 
 @router.get("/list", response_model=ListOut)
-def get_list(_: Filler, db: DbSession, day: date | None = None) -> ListOut:
+def get_list(site_id: int, _: Filler, db: DbSession, day: date | None = None) -> ListOut:
     t = svc.today(db)
     d = day or t
     svc.check_day(db, d)
-    now, earlier = svc.shopping_list(db, d)
-    return ListOut(business_date=d, today=t, stores=_blocks(db, now), earlier=_blocks(db, earlier))
+    now, earlier = svc.shopping_list(db, site_id, d)
+    return ListOut(site_id=site_id, business_date=d, today=t, stores=_blocks(db, now), earlier=_blocks(db, earlier))
 
 
 @router.get("/week", response_model=WeekOut)
-def get_week(start: date, _: Filler, db: DbSession) -> WeekOut:
-    days, blocks, marks = svc.week(db, start)
+def get_week(site_id: int, start: date, _: Filler, db: DbSession) -> WeekOut:
+    days, blocks, marks = svc.week(db, site_id, start)
     names = _names(db, marks.values())
     stores = [WeekBlockOut(store=_store(b.store), rows=[
         WeekRowOut(item=_item(it), marks=[_mark(marks[(it.id, d)], names) if (it.id, d) in marks else None for d in days])
         for it, _ in b.rows]) for b in blocks]
-    return WeekOut(days=days, today=svc.today(db), stores=stores)
+    return WeekOut(site_id=site_id, days=days, today=svc.today(db), stores=stores)
 
 
 # ----------------------------------------------------------------- catalog
 @router.get("/catalog", response_model=list[StoreOut])
-def get_catalog(user: Filler, db: DbSession) -> list[StoreOut]:
+def get_catalog(site_id: int, user: Filler, db: DbSession) -> list[StoreOut]:
     """Hidden stores and items only for those who edit them."""
-    return [_store(s, items) for s, items in svc.stores(db, hidden=has_perm(user.role, Perm.manage_shopping))]
+    return [_store(s, items) for s, items in svc.stores(db, site_id, hidden=has_perm(user.role, Perm.manage_shopping))]
 
 
 @router.post("/stores", response_model=StoreOut, status_code=201)
 def post_store(body: StoreIn, _: Editor, db: DbSession) -> StoreOut:
-    return _store(svc.create_store(db, body.name, body.note))
+    return _store(svc.create_store(db, body.site_id, body.name, body.note))
 
 
 @router.patch("/stores/{store_id}", response_model=StoreOut)

@@ -1,6 +1,7 @@
 """Daily shopping checklist after the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-357).
 
-Stores and their items are a list of their own, not the stock catalog (owner: "a separate list"). Every role fills
+Each site has its own list (owner, reply 358: variant (b)): stores belong to a site, items to a store. The list is
+its own, not the stock catalog (owner: "a separate list"). Every role fills
 the checklist of a business day: one mark per item and day (V = buy, X = not needed, a variant such as T/CZ, or a
 count of what is left); the marks to buy make the shopping list, where each is ticked "bought". Items and stores
 are hidden, never deleted: the history refers to them and keeps the names they had when marked.
@@ -31,6 +32,7 @@ class ShopStore(Base):
     __tablename__ = "shop_stores"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"))
     name: Mapped[str] = mapped_column(String(64))
     note: Mapped[str] = mapped_column(Text, default="")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
@@ -38,6 +40,8 @@ class ShopStore(Base):
 
 
 class ShopItem(Base):
+    """Stays in the site of its store: it moves only between the stores of one site."""
+
     __tablename__ = "shop_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
