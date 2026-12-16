@@ -321,6 +321,8 @@ def test_each_site_has_its_own_list(client, db, staff_h, manager_h, admin_h, pap
     assert r.status_code == 409 and code(r) == "hidden_item"  # but nothing new is marked there
     r = client.post(f"{P}/stores", json={"name": "Emart", "site_id": SITE["c2"]}, headers=manager_h)
     assert r.status_code == 422 and code(r) == "inactive_site"
+    r = client.post(f"{P}/items", json={"store_id": c2_costco, "name": "Limes"}, headers=manager_h)
+    assert r.status_code == 422 and code(r) == "inactive_store"  # reply 360, M1
     db.execute(text("UPDATE sites SET is_active = true WHERE id = :s"), {"s": SITE["c2"]})
     db.commit()
     r = client.delete(f"/api/v1/sites/{SITE['hq']}", headers=admin_h)

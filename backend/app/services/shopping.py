@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.api.errors import constraint_name, integrity_to_http
 from app.models import ShopItem, ShopMark, ShopMarkKind, ShopMarkStatus, ShopStore, Site, User
 from app.services import sales
 from app.services.posting import error
@@ -69,9 +70,11 @@ def stores(db: Session, site_id: int, *, hidden: bool) -> list[tuple[ShopStore, 
 def _commit(db: Session) -> None:
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise error(409, "That name is already taken", "duplicate_name") from None
+        if constraint_name(e) in ("uq_shop_stores_site_name", "uq_shop_items_store_name"):
+            raise error(409, "That name is already taken", "duplicate_name") from None
+        raise integrity_to_http(e) from None  # reply 360, M2: any other constraint says which
 
 
 def _name(name: str, limit: int) -> str:
@@ -128,8 +131,11 @@ def update_store(db: Session, store_id: int, changes: dict) -> ShopStore:
 
 
 def create_item(db: Session, store_id: int, name: str, kind: ShopMarkKind, variants: list[str]) -> ShopItem:
-    if db.get(ShopStore, store_id) is None:
+    store = db.get(ShopStore, store_id)
+    if store is None:
         raise error(422, "Unknown store", "unknown_store")
+    if not (store.is_active and site(db, store.site_id).is_active):  # reply 360, M1: it would not be seen
+        raise error(422, "This store is hidden or its site archived: show it first", "inactive_store")
     it = ShopItem(store_id=store_id, name=_name(name, 100), mark_kind=kind, variants=_variants(kind, variants),
                   sort_order=_next_order(db, ShopItem, ShopItem.store_id == store_id), is_active=True)
     db.add(it)

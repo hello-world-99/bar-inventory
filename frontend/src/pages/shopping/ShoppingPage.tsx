@@ -43,7 +43,7 @@ export function ShoppingPage() {
   const raw = params.get("tab");
   const tab: Tab = raw === "list" || raw === "week" || (raw === "catalog" && editor) ? raw : "check";
   const day = params.get("day");
-  const sites = useSites().data;
+  const sites = useSites().data; // active sites only (GET /sites): the default is the first active one (reply 360, M3)
   const siteId = sites?.find((x) => String(x.id) === params.get("site"))?.id ?? sites?.[0]?.id ?? null;
   const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
