@@ -43,6 +43,21 @@ def test_others_failures_do_not_lock_out_the_real_user(admin):
         assert _login(c, "198.51.100.6", "password123") == 429
 
 
+def test_past_the_username_limit_an_address_gets_one_try_per_window(admin, monkeypatch):
+    """Reviewer, reply 377 N1: "this address failed for this name" lasts the username window (15 min), not the
+    5 min of the per-address limit - otherwise every address of a botnet would get a try every 5 minutes."""
+    now = [1000.0]
+    monkeypatch.setattr("app.core.ratelimit.time.monotonic", lambda: now[0])
+    with _proxied_client() as c:
+        for i in range(30):
+            _login(c, f"10.3.0.{i + 1}", "wrong")
+        assert _login(c, "10.3.1.1", "wrong") == 401  # A: its one try
+        now[0] += 6 * 60
+        assert _login(c, "10.3.1.1", "wrong") == 429  # 6 min later: still out (login_limiter forgot it, this did not)
+        now[0] += 10 * 60
+        assert _login(c, "10.3.1.1", "password123") == 200  # 16 min: the window is over, it may try again
+
+
 def test_one_address_trying_many_usernames_is_stopped(admin):
     """Audit, reply 374 F1: one password tried against many names from one address."""
     with _proxied_client() as c:

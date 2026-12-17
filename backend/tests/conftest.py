@@ -21,7 +21,7 @@ if not (TEST_DB_URL and (make_url(TEST_DB_URL).database or "").endswith("_test")
     raise RuntimeError(f"TEST_DATABASE_URL must point to a database whose name ends with '_test' (got {TEST_DB_URL!r})")
 os.environ["DATABASE_URL"] = TEST_DB_URL  # make the app use the test database everywhere
 
-from app.api.v1.auth import ip_login_limiter, login_limiter, user_login_limiter  # noqa: E402
+from app.api.v1.auth import failed_here, ip_login_limiter, login_limiter, user_login_limiter  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import bar_seed  # noqa: E402
@@ -69,6 +69,7 @@ def clean_db(engine) -> Iterator[None]:
     login_limiter.clear()
     user_login_limiter.clear()
     ip_login_limiter.clear()
+    failed_here.clear()
 
 
 def _wipe(engine) -> None:
