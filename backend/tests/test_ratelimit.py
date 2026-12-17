@@ -12,26 +12,44 @@ def _proxied_client() -> TestClient:
     return TestClient(ProxyHeadersMiddleware(app, trusted_hosts="*"))
 
 
+def _login(c: TestClient, ip: str, password: str, username: str = "admin") -> int:
+    r = c.post("/api/v1/auth/login", json={"username": username, "password": password},
+               headers={"X-Forwarded-For": ip})
+    return r.status_code
+
+
 def test_spoofed_forwarded_for_cannot_bypass_username_limit(admin):
-    """Even if every request claims a different client IP, the per-username limit still blocks."""
+    """Even if every request claims a different client IP, the per-username limit still stops each address after
+    its first failure once the name has 30 failures in the window."""
     with _proxied_client() as c:
-        codes = []
+        codes = [_login(c, f"10.0.{i // 250}.{i % 250 + 1}", "wrong") for i in range(30)]
+        assert codes == [401] * 30
+        # a new address gets its one try, then is stopped - even with the right password
+        assert _login(c, "10.1.0.1", "wrong") == 401
+        assert _login(c, "10.1.0.1", "password123") == 429
+        # an address that already failed for the name is stopped too
+        assert _login(c, "10.0.0.1", "password123") == 429
+
+
+def test_others_failures_do_not_lock_out_the_real_user(admin):
+    """Reviewer, reply 375 R1: failures from other addresses must not keep the owner of the name out."""
+    with _proxied_client() as c:
         for i in range(31):
-            r = c.post(
-                "/api/v1/auth/login",
-                json={"username": "admin", "password": "wrong"},
-                headers={"X-Forwarded-For": f"10.0.{i // 250}.{i % 250 + 1}"},
-            )
-            codes.append(r.status_code)
-        assert codes[:30] == [401] * 30
-        assert codes[30] == 429
-        # The real password is refused too while the username is locked.
-        r = c.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "password123"},
-            headers={"X-Forwarded-For": "10.9.9.9"},
-        )
-        assert r.status_code == 429
+            _login(c, f"10.2.0.{i + 1}", "wrong")
+        assert _login(c, "10.2.0.1", "wrong") == 429  # an attacker's address that failed: stopped
+        assert _login(c, "198.51.100.5", "password123") == 200  # a clean address with the right password: in
+        # the clean address that now fails is stopped by the per-username limit from then on
+        assert _login(c, "198.51.100.6", "wrong") == 401
+        assert _login(c, "198.51.100.6", "password123") == 429
+
+
+def test_one_address_trying_many_usernames_is_stopped(admin):
+    """Audit, reply 374 F1: one password tried against many names from one address."""
+    with _proxied_client() as c:
+        codes = [_login(c, "203.0.113.50", "wrong", f"user{i}") for i in range(50)]
+        assert codes == [401] * 50
+        assert _login(c, "203.0.113.50", "password123") == 429  # this address is out, even for a real name
+        assert _login(c, "203.0.113.51", "password123") == 200  # others are not
 
 
 def test_per_ip_limit_with_forwarded_for(admin):

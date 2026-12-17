@@ -19,6 +19,7 @@ _settings = get_settings()
 # with $remote_addr, so a client cannot choose its own key here.
 login_limiter = SlidingWindowLimiter(_settings.login_max_attempts, _settings.login_window_seconds)
 user_login_limiter = SlidingWindowLimiter(_settings.login_user_max_attempts, _settings.login_user_window_seconds)
+ip_login_limiter = SlidingWindowLimiter(_settings.login_ip_max_attempts, _settings.login_ip_window_seconds)
 
 
 def user_out(user: User) -> UserOut:
@@ -53,13 +54,21 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
     ip = request.client.host if request.client else "unknown"
     uname = body.username.lower()
     key = f"{ip}|{uname}"
-    if login_limiter.is_blocked(key) or user_login_limiter.is_blocked(uname):
+    # The per-username limit (failures from any address) stops only addresses that have themselves failed for this
+    # name in the window: otherwise anyone who knows a username could keep its real owner locked out with a wrong
+    # password every half minute (reviewer, reply 375 R1). An attacker's address still gets at most one more try.
+    if (
+        login_limiter.is_blocked(key)
+        or ip_login_limiter.is_blocked(ip)
+        or (user_login_limiter.is_blocked(uname) and login_limiter.has(key))
+    ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many login attempts, try again later")
     user = db.scalar(select(User).where(func.lower(User.username) == uname))
     ok = verify_password(body.password, user.password_hash if user else None)
     if not ok or user is None or not user.is_active:
         login_limiter.hit(key)
         user_login_limiter.hit(uname)
+        ip_login_limiter.hit(ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid username or password")
     login_limiter.reset(key)
     if needs_rehash(user.password_hash):

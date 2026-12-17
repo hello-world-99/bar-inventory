@@ -137,6 +137,22 @@ Check after the move: the tunnel `bar-inventory` in Cloudflare (Zero Trust → N
 
 **Rollback to the PC** is the same procedure the other way: on the VPS `docker compose stop`, dump, delete the tunnel lines from its `.env` and set `MOVED_TO`; on the PC restore that dump (`pgtool restore`), put the tunnel lines back, delete `MOVED_TO`, and start.
 
+## Security
+
+Checked against the usual attack list (agent-room, replies 373-375); what protects what:
+
+- **Sign-in.** Passwords are hashed with argon2. There is no self-registration: only an admin creates users and sets roles, and the last admin cannot be removed. Changing a role, a password or deactivating signs the user out everywhere.
+- **Login limits.** These count failed logins:
+  - 10 per address and username in 5 min;
+  - 50 per address over all usernames in 15 min;
+  - 30 per username in 15 min, which stops only the addresses that themselves failed for that name. Strangers' wrong passwords cannot lock out the real user.
+- **Access.** Every API route except login, refresh and logout needs a signed-in user with the right permission. Users are not tied to a site; roles decide what they see and change.
+- **Input.** Every quantity and amount is refused below zero, and document quantities must be above zero (`tests/test_negative_quantities.py` checks every input). All SQL is parameterized.
+- **The POS file.** Size and zip limits apply, and DTD/entities are refused. There are no other uploads.
+- **Pages.** React escapes all text. A strict CSP allows no inline scripts. The page cannot be framed.
+- **Secrets.** Secrets live only in `.env`, which git ignores. The backend refuses to start with the `JWT_SECRET` or `POSTGRES_PASSWORD` of `.env.example`. nginx answers 404 to any path with a dot-segment (`/.env`, `/.git/...`) and to the API docs.
+- **On the VPS.** Only the tunnel reaches the app: web listens on 127.0.0.1, and db and backend are not published.
+
 ## Tests
 
 ```bash

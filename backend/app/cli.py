@@ -1,7 +1,7 @@
 """Management commands.
 
     python -m app.cli create-admin <username>   # prompts for the password
-    python -m app.cli guard                     # exits 1 when MOVED_TO is set: this copy must not start
+    python -m app.cli guard                     # exits 1 when MOVED_TO is set or a secret is the example one
     python -m app.cli bootstrap                 # creates the first admin from env when no users exist
     python -m app.cli seed-example              # example data: one POS day from the owner's Excel, written off
     python -m app.cli recipes check             # which bar recipes can be offered as norms, and what is missing
@@ -13,6 +13,7 @@ import getpass
 import sys
 
 from sqlalchemy import func, select
+from sqlalchemy.engine import make_url
 
 from app.core.config import get_settings
 from app.core.security import hash_password
@@ -54,8 +55,21 @@ def bootstrap() -> None:
     create_admin(s.initial_admin_username, s.initial_admin_password)
 
 
+# The values of .env.example: the repository is public, so a secret left at them is known to everyone - a JWT signed
+# with it is any user, admin included (audit, reply 374 F2; reviewer, reply 375).
+EXAMPLE_JWT_SECRET = "change-me-to-a-long-random-string-at-least-32-chars"
+EXAMPLE_DB_PASSWORD = "change-me-db-password"
+
+
 def guard() -> None:
-    moved_to = get_settings().moved_to.strip()
+    s = get_settings()
+    if s.jwt_secret == EXAMPLE_JWT_SECRET:
+        sys.exit("JWT_SECRET in .env is still the value from .env.example, which everyone knows.\n"
+                 "Not starting: set a long random one (e.g. openssl rand -hex 32).")
+    if make_url(s.database_url).password == EXAMPLE_DB_PASSWORD:
+        sys.exit("POSTGRES_PASSWORD in .env is still the value from .env.example.\n"
+                 "Not starting: set a long random one before the database is first created.")
+    moved_to = s.moved_to.strip()
     if moved_to:
         sys.exit(
             f"MOVED_TO is set in .env: the app now runs at {moved_to}, and this database is an old copy.\n"

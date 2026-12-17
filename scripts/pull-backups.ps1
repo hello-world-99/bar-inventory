@@ -5,7 +5,7 @@
 # After every run, also a failed one: when the newest dump here is older than 26 hours by the time in its name
 # (VPS backups stopped, or this copy keeps failing), a warning window opens (scripts\backup-freshness.ps1).
 # The key ~\.ssh\cinder_backup_pull can only receive this copy (deploy/vps-setup.sh); it cannot log in.
-# Where from: BACKUP_PULL_FROM in .env, e.g. backup-pull@43.201.236.74
+# Where from: BACKUP_PULL_FROM in .env, e.g. backup-pull@<vps-ip>
 param([switch]$Install)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "backup-freshness.ps1")
@@ -55,7 +55,7 @@ $sshExe = Join-Path $env:SystemRoot "System32\OpenSSH\ssh.exe"
 $failed = $false
 try {
   $from = (Select-String -Path ".env" -Pattern '^BACKUP_PULL_FROM=(\S+)' | Select-Object -First 1)
-  if (-not $from) { throw "set BACKUP_PULL_FROM in .env, e.g. BACKUP_PULL_FROM=backup-pull@43.201.236.74" }
+  if (-not $from) { throw "set BACKUP_PULL_FROM in .env, e.g. BACKUP_PULL_FROM=backup-pull@<vps-ip>" }
   $from = $from.Matches[0].Groups[1].Value
   # cmd keeps the bytes as they are (a PowerShell pipe would re-encode the archive)
   cmd /c "`"$sshExe`" -T -i `"$key`" -o BatchMode=yes -o ConnectTimeout=30 $from > `"$tar`""

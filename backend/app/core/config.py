@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Failed logins per username from any address (stops brute force spread over many IPs).
     login_user_max_attempts: int = 30
     login_user_window_seconds: int = 900
+    # Failed logins per client IP over all usernames (one password tried against many names; audit, reply 374 F1).
+    login_ip_max_attempts: int = 50
+    login_ip_window_seconds: int = 900
 
     # USD -> KRW rate source (app/services/fx.py): free, no key, HTTPS. Change it here if it ever moves.
     rate_url: str = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW"

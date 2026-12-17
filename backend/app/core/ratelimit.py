@@ -33,6 +33,11 @@ class SlidingWindowLimiter:
             q = self._live(key, time.monotonic())
             return q is not None and len(q) >= self.max_events
 
+    def has(self, key: str) -> bool:
+        """Whether the key has any event in the window (reads do not create keys)."""
+        with self._lock:
+            return self._live(key, time.monotonic()) is not None
+
     def hit(self, key: str) -> None:
         now = time.monotonic()
         with self._lock:
