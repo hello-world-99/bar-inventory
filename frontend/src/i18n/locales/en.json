@@ -46,7 +46,8 @@
     "activate": "Activate",
     "noResults": "Nothing found",
     "close": "Close",
-    "delete": "Delete"
+    "delete": "Delete",
+    "timeout": "No answer from the server. Check the connection, and check whether it was saved before trying again."
   },
   "auth": {
     "signIn": "Sign in",

@@ -1,6 +1,8 @@
 .env
 backups/
 backups-vps/
+# pre-deploy copies of the container logs (README, VPS): client addresses and user ids
+logs/
 __pycache__/
 *.pyc
 .pytest_cache/

@@ -22,6 +22,16 @@ export class ApiError extends Error {
   }
 }
 
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** No answer within REQUEST_TIMEOUT_MS. Not an ApiError: queries retry it, the count queue keeps its entries. */
+export class TimeoutError extends Error {
+  constructor() {
+    super("No answer from the server");
+    this.name = "TimeoutError";
+  }
+}
+
 let accessToken: string | null = null;
 let refreshing: Promise<boolean> | null = null;
 let onSessionExpired: () => void = () => {};
@@ -54,14 +64,19 @@ function detailMessage(body: unknown, fallback: string): string {
 
 /** Exchange the httpOnly refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
+  if (refreshing) return refreshing;
+  // the same time limit as api(): a refresh with no answer would hold every request waiting for it (reply 397, Z2)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  refreshing = fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin", signal: controller.signal })
     .then(async (r) => {
       if (!r.ok) return false;
       setAccessToken((await r.json()).access_token);
       return true;
     })
-    .catch(() => false)
+    .catch(() => false) // as a network error before: the session is treated as ended
     .finally(() => {
+      clearTimeout(timer);
       refreshing = null;
     });
   return refreshing;
@@ -81,12 +96,27 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (body !== undefined && !raw) h.set("Content-Type", "application/json");
   if (accessToken) h.set("Authorization", `Bearer ${accessToken}`);
 
-  const res = await fetch(`/api/v1${path}`, {
-    ...rest,
-    headers: h,
-    credentials: "same-origin",
-    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
-  });
+  // A request that gets no answer (the phone lost its connection without noticing) is given up after
+  // REQUEST_TIMEOUT_MS, so the buttons it disabled come back (agent-room, reply 396). Not for an uploaded file.
+  const controller = new AbortController();
+  const timer = raw || rest.signal ? undefined : setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      signal: controller.signal,
+      ...rest,
+      headers: h,
+      credentials: "same-origin",
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+    });
+    text = res.status === 204 ? "" : await res.text();
+  } catch (err) {
+    if (controller.signal.aborted) throw new TimeoutError();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (res.status === 401 && !noRetry && !path.startsWith("/auth/login")) {
     if (await refreshSession()) return api<T>(path, { ...opts, noRetry: true });
@@ -95,7 +125,6 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   }
   if (res.status === 204) return undefined as T;
 
-  const text = await res.text();
   let data: unknown;
   let parsed = true;
   try {

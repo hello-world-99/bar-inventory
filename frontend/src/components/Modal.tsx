@@ -1,18 +1,14 @@
 import { X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { openDialog } from "../lib/dialogs";
 
-/** Full-screen sheet on phones, centered dialog from `sm`. Closes on Escape and backdrop click. */
+/** Full-screen sheet on phones, centered dialog from `sm`. Closes on Escape (the top one only) and backdrop click. */
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
+  // the latest onClose, without making the effect below depend on it (callers pass a new function each render)
+  const close = useRef(onClose);
+  close.current = onClose;
+  // scroll off while open, Escape closes only the top dialog (lib/dialogs.ts, replies 396-397)
+  useEffect(() => openDialog(() => close.current), []);
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
