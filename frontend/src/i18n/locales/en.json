@@ -131,7 +131,6 @@
   },
   "settings": {
     "title": "Settings",
-    "venueName": "Venue name",
     "timezone": "Time zone",
     "businessDayStart": "Business day starts at",
     "blindCount": "Hide expected quantities during counts",

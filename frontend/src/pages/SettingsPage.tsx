@@ -40,10 +40,11 @@ export function SettingsPage() {
     setSaved(false);
     if (!d || !isTime(d.business_day_starts_at)) return; // the field is outlined red
     const body: Record<string, unknown> = {
-      venue_name: d.venue_name, timezone: d.timezone, business_day_starts_at: d.business_day_starts_at, blind_count: d.blind_count,
+      timezone: d.timezone, business_day_starts_at: d.business_day_starts_at, blind_count: d.blind_count,
       usage_diff_pct: d.usage_diff_pct,
     };
-    // currency and exchange rate are hidden for now (owner, reply 69); the API still has them
+    // currency and exchange rate are hidden for now (owner, reply 69), and so is the venue name (owner, reply 420:
+    // "not needed for now"): the API and the database still have them, and they are not sent, so they stay as they are
     save.mutate(body);
   }
 
@@ -64,11 +65,6 @@ export function SettingsPage() {
               <Alert tone="green">{t("common.saved")}</Alert>
             </div>
           )}
-          <div className="sm:col-span-2">
-            <Field label={t("settings.venueName")}>
-              <Input value={d.venue_name} onChange={(e) => setD({ ...d, venue_name: e.target.value })} required />
-            </Field>
-          </div>
           <Field label={t("settings.timezone")}>
             <Select value={d.timezone} onChange={(e) => setD({ ...d, timezone: e.target.value })}>
               {tzs.map((z) => (
