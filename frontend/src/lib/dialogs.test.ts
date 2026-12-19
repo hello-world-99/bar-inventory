@@ -7,8 +7,8 @@ vi.stubGlobal("document", { body });
 vi.stubGlobal("window", { addEventListener: (_: string, fn: (e: { key: string }) => void) => (keydown = fn) });
 
 const closers: (() => void)[] = [];
-const open = (onClose: () => void = () => {}) => {
-  const c = openDialog(() => onClose);
+const open = (onClose: () => void = () => {}, lockScroll = true) => {
+  const c = openDialog(() => onClose, { lockScroll });
   closers.push(c);
   return c;
 };
@@ -55,5 +55,22 @@ describe("dialogs (replies 396-397)", () => {
     expect(outerClose).toHaveBeenCalledOnce();
     outer();
     expect(body.style.overflow).toBe("");
+  });
+
+  it("a calendar in a form takes Escape first and leaves scrolling to the form (task 401)", () => {
+    const formClose = vi.fn();
+    const calClose = vi.fn();
+    const form = open(formClose);
+    const cal = open(calClose, false);
+    keydown!({ key: "Escape" });
+    expect(calClose).toHaveBeenCalledOnce();
+    expect(formClose).not.toHaveBeenCalled();
+    cal();
+    expect(body.style.overflow).toBe("hidden"); // the form is still open
+    form();
+    expect(body.style.overflow).toBe("");
+    const alone = open(() => {}, false); // a calendar on a page: scrolling untouched
+    expect(body.style.overflow).toBe("");
+    alone();
   });
 });

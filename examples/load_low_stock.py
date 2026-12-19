@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from load_week import call, login, ok
+from load_week import call, hq_kitchen, login, ok
 
 KST = timezone(timedelta(hours=9))
 NS = uuid.UUID("6f0c3a52-2c61-4c55-9a3b-1a7a0b4e9d01")
@@ -39,7 +39,7 @@ def main() -> None:
         sys.exit(f"The low-stock example is already loaded for {day}")
 
     locs = {x["name"]: x["id"] for x in ok(call("GET", "/locations?active=active", token=tok), "locations")}
-    kitchen = locs["Kitchen"]
+    kitchen = hq_kitchen(tok)[1]  # the kitchen of HQ (there is no plain "Kitchen" since the sites)
     freezer = locs.get("Freezer") or ok(call("POST", "/locations", {"name": "Freezer"}, token=tok), "location")["id"]
     prods = {p["sku"]: p for p in ok(call("GET", "/products?active=active&limit=1000", token=tok), "products")["items"]}
     pid = {s: p["id"] for s, p in prods.items()}

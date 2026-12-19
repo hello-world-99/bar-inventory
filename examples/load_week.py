@@ -9,7 +9,7 @@ By default the week is moved to the seven business days before yesterday, so tha
 day and every date is recent (the app refuses documents older than a year). --original-dates keeps 17-23.11.2026.
 
 Meant for a fresh install with the kitchen products of migration 0006 and no POS reports for these days. It:
-  * creates the location "Kitchen" if missing and sets example minimum stocks of the kitchen products;
+  * uses the kitchen of the first site (HQ) and sets example minimum stocks of the kitchen products;
   * posts three deliveries (receipts in the API) WITHOUT prices (quantities only, owner's decision): 17.11 start, 19.11 and 21.11 refills;
   * uploads every day, sets the burger norms on first sight (175 g fries + 200 g meat, 400 g for the double,
     + 1 bun; the burger codes 9000xx are made-up examples), marks drinks "not kitchen" and writes the day off.
@@ -83,6 +83,13 @@ def login() -> str:
     return ok(call("POST", "/auth/login", {"username": user, "password": password()}), "login")["access_token"]
 
 
+def hq_kitchen(tok: str) -> tuple[int, int]:
+    """The first site (HQ on a fresh install) and its kitchen: POS reports are per site since the sites came in."""
+    site = ok(call("GET", "/sites?active=active", token=tok), "sites")[0]["id"]
+    locs = ok(call("GET", "/locations?active=active", token=tok), "locations")
+    return site, next(x["id"] for x in locs if x["site_id"] == site and x["kind"] == "kitchen")
+
+
 def current_business_day(tok: str) -> date:
     s = ok(call("GET", "/settings", token=tok), "settings")
     start = time.fromisoformat(s["business_day_starts_at"])
@@ -100,10 +107,7 @@ def shift_days(tok: str) -> timedelta:
 def main() -> None:
     tok = login()
     shift = shift_days(tok)
-    locs = ok(call("GET", "/locations?active=active", token=tok), "locations")
-    loc = next((x["id"] for x in locs if x["name"].lower() == "kitchen"), None)
-    if loc is None:
-        loc = ok(call("POST", "/locations", {"name": "Kitchen"}, token=tok), "location")["id"]
+    site, loc = hq_kitchen(tok)
     prods = {p["sku"]: p["id"] for p in ok(call("GET", "/products?active=active&limit=1000", token=tok), "products")["items"]}
     for sku, minimum in MINIMUMS.items():
         ok(call("PATCH", f"/products/{prods[sku]}", {"min_stock_base": str(minimum)}, token=tok), f"minimum {sku}")
@@ -117,7 +121,7 @@ def main() -> None:
             ok(call("POST", "/receipts", {"id": str(uuid.uuid4()), "doc_date": f"{day}T05:00:00+09:00", "supplier": "Example supplier",
                                           "comment": "Example data (week)", "lines": lines}, token=tok), f"delivery {day}")
             print(f"{day}  delivery ({len(lines)} products)")
-        q = f"?id={uuid.uuid4()}&sales_date={day}&file_name={f.name}&prepared_by={PREPARED[n % len(PREPARED)]}"
+        q = f"?id={uuid.uuid4()}&sales_date={day}&site_id={site}&file_name={f.name}&prepared_by={PREPARED[n % len(PREPARED)]}"
         imp = ok(call("POST", "/sales-imports" + q, raw=f.read_bytes(), token=tok, ctype=XLSX), f"upload {day}")
         items = {i["code"]: i for i in ok(call("GET", "/pos-items", token=tok), "pos items")}
         for line in imp["unmapped"]:
@@ -129,8 +133,8 @@ def main() -> None:
                 ok(call("PUT", f"/pos-items/{items[line['code']]['id']}", {"components": comps}, token=tok), f"norm {line['code']}")
         drinks = [items[x["code"]]["id"] for x in imp["unmapped"] if x["code"] not in BURGERS]
         if drinks:
-            ok(call("POST", "/pos-items/not-kitchen", {"ids": drinks}, token=tok), "not kitchen")
-        done = ok(call("POST", f"/sales-imports/{imp['id']}/post", {"document_id": str(uuid.uuid4()), "location_id": loc}, token=tok),
+            ok(call("POST", "/pos-items/station", {"ids": drinks, "station": "bar"}, token=tok), "drinks to the bar")
+        done = ok(call("POST", f"/sales-imports/{imp['id']}/post", {"document_id": str(uuid.uuid4()), "acknowledge_unmapped": True}, token=tok),  # drinks: no norms in the example
                   f"write-off {day}")
         print(f"{day}  POS day written off ({done['status']}), {len(done['items'])} products, prepared by {done['prepared_by']}")
 

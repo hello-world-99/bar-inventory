@@ -1,6 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn, Input } from "@/components/ui";
+import { openDialog } from "@/lib/dialogs";
 import { monthGrid, monthTitle, parseDate, parseDateTime, parseTime, showDateTime, WEEKDAYS } from "@/lib/dateInput";
 import { useAppSettings } from "@/lib/format";
 import { nowLocalIn } from "@/lib/tz";
@@ -88,12 +89,12 @@ function Typed({ value, onChange, max, className, required, withTime, ...rest }:
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
+    // Escape through the dialog stack: it closes the calendar only, not the form the field is in (task 401)
+    const closeDialog = openDialog(() => () => setOpen(false), { lockScroll: false });
     return () => {
       document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
+      closeDialog();
     };
   }, [open]);
 

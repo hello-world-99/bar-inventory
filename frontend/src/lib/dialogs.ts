@@ -8,7 +8,8 @@
  */
 type Close = () => void;
 
-const stack: { id: number; close: () => Close }[] = [];
+const stack: { id: number; close: () => Close; lock: boolean }[] = [];
+const locked = () => stack.some((d) => d.lock);
 let nextId = 1;
 let listening = false;
 
@@ -17,11 +18,15 @@ function onKey(e: KeyboardEvent): void {
   stack[stack.length - 1].close()();
 }
 
-/** Registers a dialog; `close` returns its current onClose (a ref, so a new function each render changes nothing). */
-export function openDialog(close: () => Close): () => void {
+/**
+ * Registers a dialog; `close` returns its current onClose (a ref, so a new function each render changes nothing).
+ * `lockScroll: false` for a popup that does not cover the page (the calendar of a date field): it takes Escape
+ * before the dialog under it, but leaves scrolling alone (task 401: Escape in the calendar closed the whole form).
+ */
+export function openDialog(close: () => Close, { lockScroll = true } = {}): () => void {
   const id = nextId++;
-  stack.push({ id, close });
-  if (stack.length === 1) document.body.style.overflow = "hidden";
+  stack.push({ id, close, lock: lockScroll });
+  if (lockScroll) document.body.style.overflow = "hidden";
   if (!listening) {
     window.addEventListener("keydown", onKey);
     listening = true;
@@ -30,7 +35,7 @@ export function openDialog(close: () => Close): () => void {
     const i = stack.findIndex((d) => d.id === id);
     if (i === -1) return; // closed twice: no harm
     stack.splice(i, 1);
-    if (stack.length === 0) document.body.style.overflow = "";
+    if (!locked()) document.body.style.overflow = "";
   };
 }
 
