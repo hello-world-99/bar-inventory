@@ -10,6 +10,11 @@ services:
 
   caddy:
     image: caddy:2.8-alpine
+    logging:  # like the others in docker-compose.yml (reply 386 K4)
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}

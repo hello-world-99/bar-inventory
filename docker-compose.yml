@@ -1,7 +1,15 @@
 name: bar-inventory
 
+# Every service's log is capped (reviewer, reply 386 K4): at most 5 files of 10 MB, the oldest dropped.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -17,6 +25,7 @@ services:
       retries: 20
 
   backend:
+    logging: *logging
     build:
       context: ./backend
       args:
@@ -37,6 +46,7 @@ services:
         condition: service_healthy
 
   backup:
+    logging: *logging
     build: ./backup
     restart: unless-stopped
     environment:
@@ -67,6 +77,7 @@ services:
         condition: service_healthy
 
   web:
+    logging: *logging
     build: ./frontend
     restart: unless-stopped
     ports:
@@ -83,6 +94,7 @@ services:
   # Without TUNNEL_TOKEN it is a quick tunnel with a random address that changes on every restart
   # (scripts/public-link prints it); with a token from the owner's Cloudflare account it is their named tunnel.
   tunnel:
+    logging: *logging
     image: cloudflare/cloudflared:2026.12.0
     profiles: [tunnel]
     restart: unless-stopped

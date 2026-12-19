@@ -707,5 +707,12 @@
     "site": "Site",
     "noSite": "There is no active site.",
     "emptySite": "This site has no stores or items on its shopping list yet."
+  },
+  "crash": {
+    "title": "Something went wrong on this page",
+    "text": "The error has been sent to the server log. Try again, or reload the page; your saved data is safe.",
+    "retry": "Try again",
+    "reload": "Reload page",
+    "home": "Back to dashboard"
   }
 }

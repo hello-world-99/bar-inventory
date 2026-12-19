@@ -22,6 +22,8 @@ if not (TEST_DB_URL and (make_url(TEST_DB_URL).database or "").endswith("_test")
 os.environ["DATABASE_URL"] = TEST_DB_URL  # make the app use the test database everywhere
 
 from app.api.v1.auth import failed_here, ip_login_limiter, login_limiter, user_login_limiter  # noqa: E402
+from app.api.v1.client_errors import overall as client_errors_overall  # noqa: E402
+from app.api.v1.client_errors import per_address as client_errors_per_address  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import bar_seed  # noqa: E402
@@ -70,6 +72,8 @@ def clean_db(engine) -> Iterator[None]:
     user_login_limiter.clear()
     ip_login_limiter.clear()
     failed_here.clear()
+    client_errors_per_address.clear()
+    client_errors_overall.clear()
 
 
 def _wipe(engine) -> None:

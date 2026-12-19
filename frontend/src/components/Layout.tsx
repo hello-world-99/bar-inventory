@@ -21,6 +21,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { useSites } from "./pickers";
 import { useAuth } from "@/auth/AuthContext";
 import { loadQueue } from "@/lib/countQueue";
@@ -228,7 +229,10 @@ export function Layout() {
       )}
 
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:ml-64 lg:px-8">
-        <Outlet />
+        {/* a page that breaks leaves the menu working (reply 385) */}
+        <ErrorBoundary resetKey={location.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   );
