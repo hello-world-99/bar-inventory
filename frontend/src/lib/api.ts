@@ -33,7 +33,6 @@ export class TimeoutError extends Error {
 }
 
 let accessToken: string | null = null;
-let refreshing: Promise<boolean> | null = null;
 let onSessionExpired: () => void = () => {};
 
 export function setAccessToken(token: string | null) {
@@ -62,24 +61,35 @@ function detailMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
+/** "expired": the server refused the refresh cookie (the session is over); "unreachable": no answer (network or
+ * timeout) - the session may well be fine, so the user is not signed out for it (reviewer, reply 399 N1). */
+export type RefreshResult = "ok" | "expired" | "unreachable" | "timeout";
+
+let refreshing: Promise<RefreshResult> | null = null;
+
 /** Exchange the httpOnly refresh cookie for a new access token. Concurrent callers share one request. */
-export function refreshSession(): Promise<boolean> {
+export function refreshToken(): Promise<RefreshResult> {
   if (refreshing) return refreshing;
   // the same time limit as api(): a refresh with no answer would hold every request waiting for it (reply 397, Z2)
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   refreshing = fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin", signal: controller.signal })
-    .then(async (r) => {
-      if (!r.ok) return false;
+    .then(async (r): Promise<RefreshResult> => {
+      if (!r.ok) return r.status === 401 || r.status === 403 ? "expired" : "unreachable"; // 502 while restarting: not over
       setAccessToken((await r.json()).access_token);
-      return true;
+      return "ok";
     })
-    .catch(() => false) // as a network error before: the session is treated as ended
+    .catch((): RefreshResult => (controller.signal.aborted ? "timeout" : "unreachable"))
     .finally(() => {
       clearTimeout(timer);
       refreshing = null;
     });
   return refreshing;
+}
+
+/** At start-up: whether a session could be restored. */
+export async function refreshSession(): Promise<boolean> {
+  return (await refreshToken()) === "ok";
 }
 
 export interface RequestOptions extends Omit<RequestInit, "body"> {
@@ -119,7 +129,10 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   }
 
   if (res.status === 401 && !noRetry && !path.startsWith("/auth/login")) {
-    if (await refreshSession()) return api<T>(path, { ...opts, noRetry: true });
+    const r = await refreshToken();
+    if (r === "ok") return api<T>(path, { ...opts, noRetry: true });
+    if (r === "timeout") throw new TimeoutError(); // the session stays: "no answer", and queries retry (reply 399 N1)
+    if (r === "unreachable") throw new TypeError("Failed to fetch"); // shown as a network error, session kept
     setAccessToken(null);
     onSessionExpired();
   }
