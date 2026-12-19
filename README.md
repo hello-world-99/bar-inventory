@@ -124,10 +124,10 @@ The app runs on a small VPS (AWS Lightsail, Seoul, Ubuntu 24.04) and is reached 
 - **Never publish ports on the VPS.** Docker writes its own firewall rules and bypasses `ufw`: a published port is open to the internet whatever `ufw` says. Keep `web` on `127.0.0.1` (do not set `BIND_ADDR`), add no `ports:`, and do not use `docker-compose.prod.yml` there. Check after changes: `sudo ss -tlnp` shows nothing but ssh on a public address.
 - **ssh from scripts:** `ufw limit` lets in at most 6 new ssh connections per 30 seconds from one address, then drops them for a while. A script that does many steps on the server sends them in **one** ssh session (e.g. `ssh deploy@<ip> 'cmd1 && cmd2 && …'` or a script on stdin). Connection sharing (`ControlMaster`) does not work with the ssh of Git for Windows or Windows' own ssh.
 - **A deploy with a migration** runs the migration when the backend starts, so everything is checked before `up`:
-  1. Take a fresh dump: `docker compose exec -T backup pgtool dump`. Stop the script (`exit 1`) if it fails.
+  1. Take a fresh dump: `docker compose exec -T backup pgtool dump`. Stop the script (`exit 1`) if it fails. In a script sent as `ssh … 'sh -s' < script`, give every `docker compose exec` that has no heredoc of its own `</dev/null`, or it reads the rest of the script. Do not pipe the dump's output through `| tail`: the server's `sh` (dash) has no `pipefail`, and the failure would be lost (agent-room, reply 365).
   2. Take a snapshot of the data the migration changes. Check it is **not empty** before going on, and stop the script otherwise. Run `psql` directly; wrapping it in `eval` broke the quoting of `-F '|'` once, and the deploy went on with empty files (agent-room, reply 390).
   3. Run `up -d --build`, check `alembic current`, take the same snapshot by the new schema and `diff` the two.
-  4. If the snapshot "before" is lost, restore that dump into a scratch database (`createdb` + `pg_restore` in the `backup` container) and take it from there.
+  4. If the snapshot "before" is lost, restore that dump into a scratch database (`createdb` + `pg_restore` in the `backup` container) and take it from there; drop the scratch database afterwards (`dropdb`).
 - **Backups** on the VPS: `BACKUP_EVERY_MIN=30`, `BACKUP_KEEP_ALL_HOURS=48`, `BACKUP_KEEP_DAYS=30`, plus the R2 copy and the PC copy (see "Backups").
 
 ### Two copies
