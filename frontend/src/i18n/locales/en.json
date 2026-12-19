@@ -669,7 +669,7 @@
       "check": "Checklist",
       "list": "To buy",
       "week": "History",
-      "catalog": "Stores & items"
+      "catalog": "Items"
     },
     "earlier": "Earlier",
     "later": "Later",
@@ -687,10 +687,7 @@
     "earlierHint": "Marked to buy in the last 7 days and not bought, unless marked again since. Ticking one records it on its own day.",
     "item": "Item",
     "legend": "V = buy, X = not needed, letters = the variant, #n = how many are left, * = a note; green = bought. Hover a cell for who and when.",
-    "catalogHint": "This site's stores and items, in the order of its paper. Hidden ones disappear from the checklist but stay in the history.",
-    "storeName": "Store",
-    "storeNote": "Note for this store (e.g. No Sunday)",
-    "newStore": "New store",
+    "catalogHint": "This site's items, in the order of its list. Hidden ones disappear from the checklist but stay in the history.",
     "newItem": "New item",
     "kind": "Mark",
     "kinds": {
@@ -699,14 +696,13 @@
       "count": "V / X + left"
     },
     "variants": "Variants, e.g. T/CZ",
-    "moveTo": "Store",
     "up": "Move up",
     "down": "Move down",
     "hide": "Hide",
     "show": "Show",
     "site": "Site",
     "noSite": "There is no active site.",
-    "emptySite": "This site has no stores or items on its shopping list yet."
+    "emptySite": "This site has no items on its shopping list yet."
   },
   "crash": {
     "title": "Something went wrong on this page",

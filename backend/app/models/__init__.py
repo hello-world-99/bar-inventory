@@ -3,7 +3,7 @@ from app.models.catalog import BaseUnit, Category, Location, LocationKind, Produ
 from app.models.inventory import Inventory, InventoryLine, InventoryStatus
 from app.models.sales import PosItem, PosStation, PosItemComponent, SalesImport, SalesImportLine, SalesImportStatus, SalesImportUsage
 from app.models.setting import AppSettings
-from app.models.shopping import ShopItem, ShopMark, ShopMarkKind, ShopMarkStatus, ShopStore
+from app.models.shopping import ShopItem, ShopMark, ShopMarkKind, ShopMarkStatus
 from app.models.stock import (
     DocStatus,
     DocType,
@@ -45,7 +45,6 @@ __all__ = [
     "ShopMark",
     "ShopMarkKind",
     "ShopMarkStatus",
-    "ShopStore",
     "Site",
     "StockBalance",
     "StockDocument",

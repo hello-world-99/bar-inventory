@@ -8,7 +8,6 @@ const mark = (m: Partial<ShopMark>): ShopMark => ({
   left_qty: null,
   note: "",
   item_name: "x",
-  store_name: "s",
   marked_by: "staff",
   marked_at: "2026-12-16T10:00:00Z",
   bought_by: null,

@@ -17,13 +17,12 @@ import {
   plainQty,
   toggleVariant,
   type MarkBody,
-  type ShopBlock,
   type ShopDay,
   type ShopItem,
   type ShopList,
   type ShopMark,
   type ShopMarkKind,
-  type ShopStore,
+  type ShopRow,
   type ShopWeek,
 } from "@/lib/shopping";
 import { Segmented } from "../SitePage";
@@ -31,7 +30,8 @@ import { Segmented } from "../SitePage";
 /**
  * Daily shopping checklist after the paper "Daily Shopping List - Songdo" (owner, agent-room replies 355-358), one per site.
  * Everyone fills in today's checklist (V / X, a variant, how many are left); the marks to buy make the shopping list,
- * where each is ticked "bought"; the history shows a week like the paper; admin and manager edit stores and items.
+ * where each is ticked "bought"; the history shows a week like the paper; admin and manager edit the items.
+ * One list per site, no stores (owner, reply 380).
  */
 type Tab = "check" | "list" | "week" | "catalog";
 
@@ -127,8 +127,8 @@ function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string 
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
   const d = q.data;
-  const done = d.stores.reduce((n, b) => n + b.rows.filter((r) => r.mark).length, 0);
-  const total = d.stores.reduce((n, b) => n + b.rows.length, 0);
+  const done = d.rows.filter((r) => r.mark).length;
+  const total = d.rows.length;
   return (
     <>
       <DayNav day={d.business_date} today={d.today} onDay={onDay} label="" />
@@ -144,19 +144,15 @@ function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string 
       ) : (
         <p className="mb-3 text-sm text-zinc-600">{t("shopping.progress", { done, total })}</p>
       )}
-      <div className="space-y-4">
-        {d.stores.map((b) => (
-          <Card key={b.store.id} className="p-3">
-            <h2 className="font-semibold">{b.store.name}</h2>
-            {b.store.note && <p className="text-sm text-zinc-600">{b.store.note}</p>}
-            <ul className="mt-2 divide-y divide-zinc-100">
-              {b.rows.map((r) => (
-                <CheckRow key={`${r.item.id}:${r.mark?.marked_at ?? ""}`} day={d.business_date} item={r.item} mark={r.mark} />
-              ))}
-            </ul>
-          </Card>
-        ))}
-      </div>
+      {total > 0 && (
+        <Card className="p-3">
+          <ul className="divide-y divide-zinc-100">
+            {d.rows.map((r) => (
+              <CheckRow key={`${r.item.id}:${r.mark?.marked_at ?? ""}`} day={d.business_date} item={r.item} mark={r.mark} />
+            ))}
+          </ul>
+        </Card>
+      )}
     </>
   );
 }
@@ -292,34 +288,27 @@ function ShoppingList({ site, day, onDay }: { site: number; day: string | null; 
   return (
     <>
       <DayNav day={d.business_date} today={d.today} onDay={onDay} label="" />
-      {d.stores.length === 0 && <p className="mb-4 text-sm text-zinc-600">{t("shopping.nothingToBuy")}</p>}
-      <ListBlocks blocks={d.stores} />
+      {d.rows.length === 0 ? <p className="mb-4 text-sm text-zinc-600">{t("shopping.nothingToBuy")}</p> : <ListRows rows={d.rows} />}
       {d.earlier.length > 0 && (
         <>
           <h2 className="mb-1 mt-6 font-semibold">{t("shopping.earlierTitle")}</h2>
           <p className="mb-2 text-sm text-zinc-600">{t("shopping.earlierHint")}</p>
-          <ListBlocks blocks={d.earlier} dated={(iso) => fmt(`${iso}T12:00:00Z`, { weekday: "short", month: "short", day: "numeric" })} />
+          <ListRows rows={d.earlier} dated={(iso) => fmt(`${iso}T12:00:00Z`, { weekday: "short", month: "short", day: "numeric" })} />
         </>
       )}
     </>
   );
 }
 
-function ListBlocks({ blocks, dated }: { blocks: ShopBlock[]; dated?: (iso: string) => string }) {
+function ListRows({ rows, dated }: { rows: ShopRow[]; dated?: (iso: string) => string }) {
   return (
-    <div className="space-y-3">
-      {blocks.map((b) => (
-        <Card key={b.store.id} className="p-3">
-          <h3 className="font-semibold">{b.store.name}</h3>
-          {b.store.note && <p className="text-sm text-zinc-600">{b.store.note}</p>}
-          <ul className="mt-1">
-            {b.rows.map((r) => (
-              <BoughtRow key={`${r.item.id}:${r.mark!.business_date}`} item={r.item} mark={r.mark!} dated={dated} />
-            ))}
-          </ul>
-        </Card>
-      ))}
-    </div>
+    <Card className="p-3">
+      <ul>
+        {rows.map((r) => (
+          <BoughtRow key={`${r.item.id}:${r.mark!.business_date}`} item={r.item} mark={r.mark!} dated={dated} />
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -379,14 +368,8 @@ function WeekGrid({ site, day, onDay }: { site: number; day: string | null; onDa
               ))}
             </tr>
           </thead>
-          {w.stores.map((b) => (
-            <tbody key={b.store.id}>
-              <tr className="bg-zinc-100">
-                <td colSpan={8} className="sticky left-0 px-2 py-1 font-semibold">
-                  {b.store.name}
-                </td>
-              </tr>
-              {b.rows.map((r) => (
+          <tbody>
+              {w.rows.map((r) => (
                 <tr key={r.item.id} className="border-t border-zinc-100">
                   <td className="sticky left-0 z-10 max-w-44 truncate bg-white px-2 py-1" title={r.item.name}>
                     {r.item.name}
@@ -418,8 +401,7 @@ function WeekGrid({ site, day, onDay }: { site: number; day: string | null; onDa
                   ))}
                 </tr>
               ))}
-            </tbody>
-          ))}
+          </tbody>
         </table>
       </Card>
       <p className="mt-2 text-xs text-zinc-500">{t("shopping.legend")}</p>
@@ -430,16 +412,20 @@ function WeekGrid({ site, day, onDay }: { site: number; day: string | null; onDa
 // -------------------------------------------------------------------- catalog
 function Catalog({ site }: { site: number }) {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["shopping", site, "catalog"], queryFn: () => api<ShopStore[]>(`/shopping/catalog?site_id=${site}`) });
+  const q = useQuery({ queryKey: ["shopping", site, "catalog"], queryFn: () => api<ShopItem[]>(`/shopping/catalog?site_id=${site}`) });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-600">{t("shopping.catalogHint")}</p>
-      {q.data.map((s) => (
-        <StoreCard key={s.id} store={s} stores={q.data} />
-      ))}
-      <NewStore site={site} />
+      <Card className="p-3">
+        <ul className="divide-y divide-zinc-100">
+          {q.data.map((it) => (
+            <ItemRow key={`${it.id}:${it.name}:${it.mark_kind}:${it.variants.join(",")}`} item={it} />
+          ))}
+        </ul>
+        <NewItem site={site} />
+      </Card>
     </div>
   );
 }
@@ -460,49 +446,6 @@ function MoveButtons({ url }: { url: string }) {
   );
 }
 
-function StoreCard({ store, stores }: { store: ShopStore; stores: ShopStore[] }) {
-  const { t } = useTranslation();
-  const refresh = useRefresh();
-  const [name, setName] = useState(store.name);
-  const [note, setNote] = useState(store.note);
-  const save = useMutation({
-    mutationFn: (body: Partial<Pick<ShopStore, "name" | "note" | "is_active">>) => api<ShopStore>(`/shopping/stores/${store.id}`, { method: "PATCH", body }),
-    onSettled: refresh,
-  });
-  const changed = name.trim() !== store.name || note.trim() !== store.note;
-  return (
-    <Card className={cn("p-3", !store.is_active && "opacity-60")}>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate({ name, note });
-        }}
-      >
-        <Input className="w-44 font-semibold" value={name} maxLength={64} required onChange={(e) => setName(e.target.value)} aria-label={t("shopping.storeName")} />
-        <Input className="min-w-48 flex-1" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={t("shopping.storeNote")} aria-label={t("shopping.storeNote")} />
-        {changed && (
-          <Button type="submit" variant="secondary" disabled={save.isPending}>
-            {t("common.save")}
-          </Button>
-        )}
-        <MoveButtons url={`/shopping/stores/${store.id}/move`} />
-        <Button variant="ghost" onClick={() => save.mutate({ is_active: !store.is_active })}>
-          {store.is_active ? t("shopping.hide") : t("shopping.show")}
-        </Button>
-        {!store.is_active && <Badge>{t("common.inactive")}</Badge>}
-      </form>
-      {save.error && <div className="mt-1 text-sm text-red-700">{errorMessage(save.error, t)}</div>}
-      <ul className="mt-2 divide-y divide-zinc-100">
-        {store.items.map((it) => (
-          <ItemRow key={`${it.id}:${it.name}:${it.mark_kind}:${it.variants.join(",")}:${it.store_id}`} item={it} stores={stores} />
-        ))}
-      </ul>
-      <NewItem storeId={store.id} />
-    </Card>
-  );
-}
-
 const parseVariants = (s: string) =>
   s
     .split(/[,/]/)
@@ -520,7 +463,7 @@ function KindSelect({ value, onChange }: { value: ShopMarkKind; onChange: (k: Sh
   );
 }
 
-function ItemRow({ item, stores }: { item: ShopItem; stores: ShopStore[] }) {
+function ItemRow({ item }: { item: ShopItem }) {
   const { t } = useTranslation();
   const refresh = useRefresh();
   const [name, setName] = useState(item.name);
@@ -551,13 +494,6 @@ function ItemRow({ item, stores }: { item: ShopItem; stores: ShopStore[] }) {
           </Button>
         )}
         <MoveButtons url={`/shopping/items/${item.id}/move`} />
-        <Select className="w-36" value={item.store_id} onChange={(e) => save.mutate({ store_id: Number(e.target.value) })} aria-label={t("shopping.moveTo")}>
-          {stores.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
         <Button variant="ghost" onClick={() => save.mutate({ is_active: !item.is_active })}>
           {item.is_active ? t("shopping.hide") : t("shopping.show")}
         </Button>
@@ -567,14 +503,14 @@ function ItemRow({ item, stores }: { item: ShopItem; stores: ShopStore[] }) {
   );
 }
 
-function NewItem({ storeId }: { storeId: number }) {
+function NewItem({ site }: { site: number }) {
   const { t } = useTranslation();
   const refresh = useRefresh();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ShopMarkKind>("check");
   const [variants, setVariants] = useState("");
   const add = useMutation({
-    mutationFn: () => api<ShopItem>("/shopping/items", { method: "POST", body: { store_id: storeId, name, mark_kind: kind, variants: kind === "variant" ? parseVariants(variants) : [] } }),
+    mutationFn: () => api<ShopItem>("/shopping/items", { method: "POST", body: { site_id: site, name, mark_kind: kind, variants: kind === "variant" ? parseVariants(variants) : [] } }),
     onSuccess: () => {
       setName("");
       setVariants("");
@@ -596,38 +532,5 @@ function NewItem({ storeId }: { storeId: number }) {
       </Button>
       {add.error && <div className="w-full text-sm text-red-700">{errorMessage(add.error, t)}</div>}
     </form>
-  );
-}
-
-function NewStore({ site }: { site: number }) {
-  const { t } = useTranslation();
-  const refresh = useRefresh();
-  const [name, setName] = useState("");
-  const [note, setNote] = useState("");
-  const add = useMutation({
-    mutationFn: () => api<ShopStore>("/shopping/stores", { method: "POST", body: { site_id: site, name, note } }),
-    onSuccess: () => {
-      setName("");
-      setNote("");
-    },
-    onSettled: refresh,
-  });
-  return (
-    <Card className="p-3">
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add.mutate();
-        }}
-      >
-        <Input className="w-44" value={name} maxLength={64} required onChange={(e) => setName(e.target.value)} placeholder={t("shopping.newStore")} />
-        <Input className="min-w-48 flex-1" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={t("shopping.storeNote")} />
-        <Button type="submit" disabled={add.isPending}>
-          {t("common.create")}
-        </Button>
-      </form>
-      {add.error && <div className="mt-1 text-sm text-red-700">{errorMessage(add.error, t)}</div>}
-    </Card>
   );
 }

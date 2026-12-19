@@ -1,24 +1,15 @@
-/** Daily shopping checklist, one per site (owner, agent-room replies 355-358): types and small pure helpers. */
+/** Daily shopping checklist, one list of items per site without stores (owner, agent-room replies 355-358, 380): types and small pure helpers. */
 
 export type ShopMarkKind = "check" | "variant" | "count";
 export type ShopMarkStatus = "buy" | "skip";
 
 export interface ShopItem {
   id: number;
-  store_id: number;
+  site_id: number;
   name: string;
   mark_kind: ShopMarkKind;
   variants: string[];
   is_active: boolean;
-}
-
-export interface ShopStore {
-  id: number;
-  site_id: number;
-  name: string;
-  note: string;
-  is_active: boolean;
-  items: ShopItem[];
 }
 
 export interface ShopMark {
@@ -28,38 +19,37 @@ export interface ShopMark {
   left_qty: string | null;
   note: string;
   item_name: string;
-  store_name: string;
   marked_by: string;
   marked_at: string;
   bought_by: string | null;
   bought_at: string | null;
 }
 
-export interface ShopBlock {
-  store: ShopStore;
-  rows: { item: ShopItem; mark: ShopMark | null }[];
+export interface ShopRow {
+  item: ShopItem;
+  mark: ShopMark | null;
 }
 
 export interface ShopDay {
   site_id: number;
   business_date: string;
   today: string;
-  stores: ShopBlock[];
+  rows: ShopRow[];
 }
 
 export interface ShopList {
   site_id: number;
   business_date: string;
   today: string;
-  stores: ShopBlock[];
-  earlier: ShopBlock[];
+  rows: ShopRow[];
+  earlier: ShopRow[];
 }
 
 export interface ShopWeek {
   site_id: number;
   days: string[];
   today: string;
-  stores: { store: ShopStore; rows: { item: ShopItem; marks: (ShopMark | null)[] }[] }[];
+  rows: { item: ShopItem; marks: (ShopMark | null)[] }[];
 }
 
 export interface MarkBody {

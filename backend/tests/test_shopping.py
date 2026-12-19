@@ -1,4 +1,5 @@
-"""Daily shopping checklist and shopping list (owner, agent-room replies 355-358; rules P1-P5 of reply 357), one per site."""
+"""Daily shopping checklist and shopping list (owner, agent-room replies 355-358; rules P1-P5 of reply 357), one per site,
+without stores (reply 380)."""
 
 import os
 from datetime import date, datetime, timedelta
@@ -21,7 +22,7 @@ SITE = {"hq": 0, "c2": 0}  # set by the fixture: the helpers below work on HQ un
 
 @pytest.fixture
 def paper(engine) -> dict[str, int]:
-    """Sites HQ and C2; the paper's stores and items in HQ only. Item ids by name."""
+    """Sites HQ and C2; the paper's items in HQ only. Item ids by name."""
     with engine.begin() as conn:
         SITE["hq"] = conn.scalar(text("INSERT INTO sites (name) VALUES ('HQ') RETURNING id"))
         SITE["c2"] = conn.scalar(text("INSERT INTO sites (name) VALUES ('C2') RETURNING id"))
@@ -51,8 +52,8 @@ def shopping_list(client, h, day=None):
     r = client.get(f"{P}/list", params=at(**({"day": day.isoformat()} if day else {})), headers=h)
     assert r.status_code == 200, r.text
     j = r.json()
-    names = lambda blocks: [(row["item"]["name"], row["mark"]["business_date"]) for b in blocks for row in b["rows"]]  # noqa: E731
-    return names(j["stores"]), names(j["earlier"])
+    names = lambda rows: [(row["item"]["name"], row["mark"]["business_date"]) for row in rows]  # noqa: E731
+    return names(j["rows"]), names(j["earlier"])
 
 
 def code(r) -> str:
@@ -61,21 +62,20 @@ def code(r) -> str:
 
 def test_seed_is_the_paper_in_its_order(client, staff_h, paper, engine):
     cat = client.get(f"{P}/catalog", params=at(), headers=staff_h).json()
-    assert [s["name"] for s in cat] == ["Costco", "Internet", "Homeplus", "Cheong-Poong", "Daiso", "Other"]
-    assert [len(s["items"]) for s in cat] == [18, 17, 7, 12, 8, 8]
-    assert cat[0]["items"][0]["name"] == "White Cheese" and cat[0]["note"].startswith("Sam/Cole")
-    assert "No Sunday" in cat[3]["note"]
-    items = {i["name"]: i for s in cat for i in s["items"]}
+    assert len(cat) == 70 and "store_id" not in cat[0]
+    assert [i["name"] for i in cat][:2] == ["White Cheese", "Ginger Beer"]  # the paper's first store, then the next
+    assert [i["name"] for i in cat][17:19] == ["Red plastic cups", "Orange Juice"]
+    assert [i["name"] for i in cat][-4:] == ["Tomato", "Lettuce", "Pickle", "Buns"]
+    items = {i["name"]: i for i in cat}
     assert (items["Trevi/Coke Zero"]["mark_kind"], items["Trevi/Coke Zero"]["variants"]) == ("variant", ["T", "CZ"])
     assert items["Coke/Sprite/Ginger Ale/Tonic Water"]["variants"] == ["C", "S", "GA", "T"]
     assert items["Chicken snacks"]["mark_kind"] == "count" and items["Chicken snacks"]["variants"] == []
     assert items["Heineken 0%"]["mark_kind"] == "check"
-    assert [i["name"] for i in cat[5]["items"]][-4:] == ["Tomato", "Lettuce", "Pickle", "Buns"]
     with engine.begin() as conn:  # idempotent, and the owner's edits survive a second run
-        conn.execute(text("UPDATE shop_stores SET note = 'mine' WHERE name = 'Daiso'"))
+        conn.execute(text("UPDATE shop_items SET mark_kind = 'count' WHERE name = 'Rags'"))
         shopping_seed.seed(conn, SITE["hq"])
         assert conn.scalar(text("SELECT count(*) FROM shop_items")) == 70
-        assert conn.scalar(text("SELECT note FROM shop_stores WHERE name = 'Daiso'")) == "mine"
+        assert conn.scalar(text("SELECT mark_kind::text FROM shop_items WHERE name = 'Rags'")) == "count"
 
 
 def test_roles(client, staff_h, manager_h, admin_h, paper):
@@ -85,9 +85,9 @@ def test_roles(client, staff_h, manager_h, admin_h, paper):
     day = today(client, staff_h)
     assert mark(client, staff_h, day, paper["Onions"]).status_code == 200  # staff fill it in
     assert bought(client, staff_h, day, paper["Onions"]).status_code == 200
-    assert client.post(f"{P}/stores", json={"name": "Emart", "site_id": SITE["hq"]}, headers=staff_h).status_code == 403
+    assert client.post(f"{P}/items", json={"name": "Limes", "site_id": SITE["hq"]}, headers=staff_h).status_code == 403
     assert client.patch(f"{P}/items/{paper['Onions']}", json={"name": "Red onions"}, headers=staff_h).status_code == 403
-    assert client.post(f"{P}/stores", json={"name": "Emart", "site_id": SITE["hq"]}, headers=manager_h).status_code == 201
+    assert client.post(f"{P}/items", json={"name": "Limes", "site_id": SITE["hq"]}, headers=manager_h).status_code == 201
     assert client.patch(f"{P}/items/{paper['Onions']}", json={"name": "Red onions"}, headers=manager_h).status_code == 200
 
 
@@ -130,7 +130,7 @@ def test_marks_variants_counts_and_notes(client, staff_h, paper):
 
     r = mark(client, staff_h, day, heineken, note="  Cass   lemon ")
     assert r.status_code == 200 and r.json()["note"] == "Cass lemon" and r.json()["marked_by"] == "staff"
-    rows = {row["item"]["name"]: row["mark"] for b in client.get(f"{P}/days/{day}", params=at(), headers=staff_h).json()["stores"] for row in b["rows"]}
+    rows = {row["item"]["name"]: row["mark"] for row in client.get(f"{P}/days/{day}", params=at(), headers=staff_h).json()["rows"]}
     assert rows["Heineken 0%"]["status"] == "buy" and rows["Chicken snacks"]["status"] == "buy" and rows["Onions"] is None
     assert len(rows) == 70
 
@@ -203,7 +203,7 @@ def test_p4_not_bought_from_earlier_days(client, db, staff_h, paper):
     assert ("Water", tue.isoformat()) in shopping_list(client, staff_h)[1]
     assert bought(client, staff_h, tue, paper["Water"]).status_code == 200
     rows = client.get(f"{P}/list", params=at(), headers=staff_h).json()["earlier"]
-    water = next(r for b in rows for r in b["rows"] if r["item"]["name"] == "Water")
+    water = next(r for r in rows if r["item"]["name"] == "Water")
     assert water["mark"]["bought_by"] == "staff" and water["mark"]["business_date"] == tue.isoformat()
 
 
@@ -214,102 +214,83 @@ def test_week_history_and_name_snapshot(client, staff_h, manager_h, paper):
     assert client.patch(f"{P}/items/{paper['Fish']}", json={"name": "Salmon"}, headers=manager_h).status_code == 200
     w = client.get(f"{P}/week", params=at(start=monday.isoformat()), headers=staff_h).json()
     assert w["days"][0] == monday.isoformat() and len(w["days"]) == 7
-    row = next(r for b in w["stores"] for r in b["rows"] if r["item"]["id"] == paper["Fish"])
+    row = next(r for r in w["rows"] if r["item"]["id"] == paper["Fish"])
     assert row["item"]["name"] == "Salmon" and row["marks"][0]["item_name"] == "Fish"  # history keeps the old name
     assert row["marks"][0]["status"] == "buy" and row["marks"][1:] == [None] * 6
 
 
-def test_hidden_items_and_stores(client, staff_h, manager_h, paper):
+def test_hidden_items(client, staff_h, manager_h, paper):
     day = today(client, staff_h)
     onions, water = paper["Onions"], paper["Water"]
     assert mark(client, staff_h, day, onions).status_code == 200
     for item in (onions, water):
         assert client.patch(f"{P}/items/{item}", json={"is_active": False}, headers=manager_h).status_code == 200
-    rows = {r["item"]["name"] for b in client.get(f"{P}/days/{day}", params=at(), headers=staff_h).json()["stores"] for r in b["rows"]}
+    rows = {r["item"]["name"] for r in client.get(f"{P}/days/{day}", params=at(), headers=staff_h).json()["rows"]}
     assert "Onions" in rows and "Water" not in rows  # N2: a hidden item stays visible on a day it was marked
     assert mark(client, staff_h, day, onions, note="edit").status_code == 200  # and its mark can be edited
     r = mark(client, staff_h, day, water)
     assert r.status_code == 409 and code(r) == "hidden_item"
-    staff_cat = {i["name"] for s in client.get(f"{P}/catalog", params=at(), headers=staff_h).json() for i in s["items"]}
-    mgr_cat = {i["name"] for s in client.get(f"{P}/catalog", params=at(), headers=manager_h).json() for i in s["items"]}
+    staff_cat = {i["name"] for i in client.get(f"{P}/catalog", params=at(), headers=staff_h).json()}
+    mgr_cat = {i["name"] for i in client.get(f"{P}/catalog", params=at(), headers=manager_h).json()}
     assert "Water" not in staff_cat and "Water" in mgr_cat
-
-    daiso = next(s for s in client.get(f"{P}/catalog", params=at(), headers=manager_h).json() if s["name"] == "Daiso")
-    assert client.patch(f"{P}/stores/{daiso['id']}", json={"is_active": False}, headers=manager_h).status_code == 200
-    r = mark(client, staff_h, day, paper["Rags"])
-    assert r.status_code == 409 and code(r) == "hidden_item"
-    assert "Daiso" not in [s["name"] for s in client.get(f"{P}/catalog", params=at(), headers=staff_h).json()]
 
 
 def test_catalog_editing(client, manager_h, paper):
-    cat = client.get(f"{P}/catalog", params=at(), headers=manager_h).json()
-    costco = cat[0]["id"]
-    r = client.post(f"{P}/stores", json={"name": " costco ", "site_id": SITE["hq"]}, headers=manager_h)
-    assert r.status_code == 409 and code(r) == "duplicate_name"
-    r = client.post(f"{P}/items", json={"store_id": costco, "name": "LEMONS"}, headers=manager_h)
-    assert r.status_code == 409 and code(r) == "duplicate_name"  # N1: one name per store, case ignored
-    assert client.post(f"{P}/items", json={"store_id": cat[1]["id"], "name": "Lemons"}, headers=manager_h).status_code == 201
-
-    r = client.post(f"{P}/items", json={"store_id": costco, "name": "Beer", "mark_kind": "variant"}, headers=manager_h)
+    hq = SITE["hq"]
+    r = client.post(f"{P}/items", json={"site_id": hq, "name": "LEMONS"}, headers=manager_h)
+    assert r.status_code == 409 and code(r) == "duplicate_name"  # one name per site, case ignored
+    r = client.post(f"{P}/items", json={"site_id": hq, "name": "Beer", "mark_kind": "variant"}, headers=manager_h)
     assert r.status_code == 422 and code(r) == "variants_required"
-    r = client.post(f"{P}/items", json={"store_id": costco, "name": "Beer", "variants": ["A"]}, headers=manager_h)
+    r = client.post(f"{P}/items", json={"site_id": hq, "name": "Beer", "variants": ["A"]}, headers=manager_h)
     assert r.status_code == 422 and code(r) == "variants_not_allowed"
-    r = client.post(f"{P}/items", json={"store_id": costco, "name": "Beer", "mark_kind": "variant", "variants": ["C", "c"]}, headers=manager_h)
+    r = client.post(f"{P}/items", json={"site_id": hq, "name": "Beer", "mark_kind": "variant", "variants": ["C", "c"]}, headers=manager_h)
     assert r.status_code == 422 and code(r) == "bad_variant"
-    r = client.post(f"{P}/items", json={"store_id": costco, "name": " Beer ", "mark_kind": "variant", "variants": ["Cass", "Terra"]}, headers=manager_h)
-    assert r.status_code == 201 and r.json()["name"] == "Beer"
+    r = client.post(f"{P}/items", json={"site_id": hq, "name": " Beer ", "mark_kind": "variant", "variants": ["Cass", "Terra"]}, headers=manager_h)
+    assert r.status_code == 201 and r.json()["name"] == "Beer" and r.json()["site_id"] == hq
     beer = r.json()["id"]
-    names = lambda: [i["name"] for i in client.get(f"{P}/catalog", params=at(), headers=manager_h).json()[0]["items"]]  # noqa: E731
-    assert names()[-2:] == ["Red plastic cups", "Beer"]  # added at the end
+    names = lambda: [i["name"] for i in client.get(f"{P}/catalog", params=at(), headers=manager_h).json()]  # noqa: E731
+    assert names()[-2:] == ["Buns", "Beer"]  # added at the end of the list
     # a kind without variants drops them
     r = client.patch(f"{P}/items/{beer}", json={"mark_kind": "check"}, headers=manager_h)
     assert r.status_code == 200 and r.json()["variants"] == []
+    r = client.patch(f"{P}/items/{beer}", json={"name": "lemons"}, headers=manager_h)
+    assert r.status_code == 409 and code(r) == "duplicate_name"
 
     assert client.post(f"{P}/items/{beer}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
-    assert names()[-2:] == ["Beer", "Red plastic cups"]
-    first = cat[0]["items"][0]["id"]
-    assert client.post(f"{P}/items/{first}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
+    assert names()[-2:] == ["Beer", "Buns"]
+    assert client.post(f"{P}/items/{paper['White Cheese']}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
     assert names()[0] == "White Cheese"  # already first
-    assert client.post(f"{P}/stores/{cat[5]['id']}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
-    assert [s["name"] for s in client.get(f"{P}/catalog", params=at(), headers=manager_h).json()][-2:] == ["Other", "Daiso"]
-
-    # moved to another store: to its end
-    r = client.patch(f"{P}/items/{beer}", json={"store_id": cat[1]["id"]}, headers=manager_h)
-    assert r.status_code == 200
-    internet = next(s for s in client.get(f"{P}/catalog", params=at(), headers=manager_h).json() if s["name"] == "Internet")
-    assert internet["items"][-1]["name"] == "Beer"
+    # an item moves across what were the paper's stores: it is one list now
+    assert client.post(f"{P}/items/{paper['Orange Juice']}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
+    assert names()[15:19] == ["Rubber cooking gloves", "Fish", "Orange Juice", "Red plastic cups"]
+    # the old store routes are gone
+    assert client.post(f"{P}/stores", json={"name": "Emart", "site_id": hq}, headers=manager_h).status_code in (404, 405)
 
 
 def test_each_site_has_its_own_list(client, db, staff_h, manager_h, admin_h, paper):
-    """Reply 358, variant (b): stores, items, marks and the lists are per site; the migration fills no site."""
+    """Reply 358, variant (b): items, marks and the lists are per site."""
     day = today(client, staff_h)
     assert client.get(f"{P}/catalog", params=at("c2"), headers=staff_h).json() == []  # C2: nothing until filled in
     assert client.get(f"{P}/catalog", params={"site_id": 999}, headers=staff_h).status_code == 404
-    r = client.post(f"{P}/stores", json={"name": "Costco", "site_id": SITE["c2"]}, headers=manager_h)
-    assert r.status_code == 201  # the same store name in another site
-    c2_costco = r.json()["id"]
-    r = client.post(f"{P}/items", json={"store_id": c2_costco, "name": "Lemons"}, headers=manager_h)
-    assert r.status_code == 201
+    r = client.post(f"{P}/items", json={"site_id": SITE["c2"], "name": "Lemons"}, headers=manager_h)
+    assert r.status_code == 201  # the same name in another site
     c2_lemons = r.json()["id"]
+    assert client.post(f"{P}/items", json={"site_id": 999, "name": "Limes"}, headers=manager_h).status_code == 404
 
     assert mark(client, staff_h, day, paper["Lemons"]).status_code == 200  # HQ
     assert mark(client, staff_h, day, c2_lemons, "skip").status_code == 200  # C2
     hq_day = client.get(f"{P}/days/{day}", params=at(), headers=staff_h).json()
     c2_day = client.get(f"{P}/days/{day}", params=at("c2"), headers=staff_h).json()
-    assert len([r for b in hq_day["stores"] for r in b["rows"]]) == 70
-    assert [(r["item"]["name"], r["mark"]["status"]) for b in c2_day["stores"] for r in b["rows"]] == [("Lemons", "skip")]
+    assert len(hq_day["rows"]) == 70
+    assert [(r["item"]["name"], r["mark"]["status"]) for r in c2_day["rows"]] == [("Lemons", "skip")]
     assert shopping_list(client, staff_h)[0] == [("Lemons", day.isoformat())]
     c2_list = client.get(f"{P}/list", params=at("c2"), headers=staff_h).json()
-    assert c2_list["stores"] == [] and c2_list["earlier"] == []
+    assert c2_list["rows"] == [] and c2_list["earlier"] == []
     week = client.get(f"{P}/week", params=at("c2", start=day.isoformat()), headers=staff_h).json()
-    assert [r["item"]["name"] for b in week["stores"] for r in b["rows"]] == ["Lemons"]
-
-    # an item stays in its site: its marks belong to that site's history
-    r = client.patch(f"{P}/items/{paper['Onions']}", json={"store_id": c2_costco}, headers=manager_h)
-    assert r.status_code == 422 and code(r) == "other_site"
-    # moving a store reorders it among the stores of its own site only
-    assert client.post(f"{P}/stores/{c2_costco}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
-    assert [s["name"] for s in client.get(f"{P}/catalog", params=at(), headers=staff_h).json()][0] == "Costco"
+    assert [r["item"]["name"] for r in week["rows"]] == ["Lemons"]
+    # moving an item reorders it within its own site only
+    assert client.post(f"{P}/items/{c2_lemons}/move", json={"direction": "up"}, headers=manager_h).status_code == 204
+    assert [i["name"] for i in client.get(f"{P}/catalog", params=at(), headers=staff_h).json()][0] == "White Cheese"
 
     # a site with shopping marks keeps its history; one with only a list (no marks) is deleted with it
     db.execute(text("UPDATE sites SET is_active = false WHERE id = :s"), {"s": SITE["c2"]})
@@ -319,23 +300,19 @@ def test_each_site_has_its_own_list(client, db, staff_h, manager_h, admin_h, pap
     assert client.delete(f"{P}/days/{day}/items/{c2_lemons}", headers=staff_h).status_code == 204
     r = mark(client, staff_h, day, c2_lemons)
     assert r.status_code == 409 and code(r) == "hidden_item"  # but nothing new is marked there
-    r = client.post(f"{P}/stores", json={"name": "Emart", "site_id": SITE["c2"]}, headers=manager_h)
-    assert r.status_code == 422 and code(r) == "inactive_site"
-    r = client.post(f"{P}/items", json={"store_id": c2_costco, "name": "Limes"}, headers=manager_h)
-    assert r.status_code == 422 and code(r) == "inactive_store"  # reply 360, M1
+    r = client.post(f"{P}/items", json={"site_id": SITE["c2"], "name": "Limes"}, headers=manager_h)
+    assert r.status_code == 422 and code(r) == "inactive_site"  # reply 360, M1
     db.execute(text("UPDATE sites SET is_active = true WHERE id = :s"), {"s": SITE["c2"]})
     db.commit()
     r = client.delete(f"/api/v1/sites/{SITE['hq']}", headers=admin_h)
     assert r.status_code == 409 and "shopping list" in r.json()["detail"]["message"]
     assert client.delete(f"/api/v1/sites/{SITE['c2']}", headers=admin_h).status_code == 204
-    assert db.scalar(text("SELECT count(*) FROM shop_stores WHERE site_id = :s"), {"s": SITE["c2"]}) == 0
+    assert db.scalar(text("SELECT count(*) FROM shop_items WHERE site_id = :s"), {"s": SITE["c2"]}) == 0
 
 
 def test_migration_0026_fills_no_site_and_goes_down(engine, db):
     """Reply 358: "do not fill" - 0026 creates the tables empty, with sites there; its downgrade drops them."""
-    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
-    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
-    cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
+    cfg = _alembic()
     db.execute(text("INSERT INTO sites (name) VALUES ('HQ'), ('C2')"))
     db.commit()
     db.close()
@@ -345,5 +322,73 @@ def test_migration_0026_fills_no_site_and_goes_down(engine, db):
         assert conn.scalar(text("SELECT count(*) FROM pg_type WHERE typname IN ('shop_mark_kind', 'shop_mark_status')")) == 0
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT count(*) FROM shop_stores")) == 0
+        assert conn.scalar(text("SELECT to_regclass('shop_stores')")) is None
         assert conn.scalar(text("SELECT count(*) FROM shop_items")) == 0
+
+
+def _alembic() -> Config:
+    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
+    return cfg
+
+
+LONG = "L" * 100
+
+
+def test_migration_0027_takes_the_stores_away_and_keeps_everything_else(engine, db, admin):
+    """Reply 380-382: the items of a site in the old order (stores one after another), a hidden store's items hidden,
+    a repeated name made unique within varchar(100) (U1), the marks and their names kept; down to 0026 and up again."""
+    cfg = _alembic()
+    uid = admin.id
+    db.close()
+    command.downgrade(cfg, "0026")
+    with engine.begin() as conn:
+        x = lambda sql, **kw: conn.scalar(text(sql), kw)  # noqa: E731
+        s1 = x("INSERT INTO sites (name) VALUES ('S1') RETURNING id")
+        s2 = x("INSERT INTO sites (name) VALUES ('S2') RETURNING id")
+        store = lambda site, name, order, active=True: x(  # noqa: E731
+            "INSERT INTO shop_stores (site_id, name, sort_order, is_active) VALUES (:s, :n, :o, :a) RETURNING id",
+            s=site, n=name, o=order, a=active)
+        b, a, h, t = store(s1, "B", 1), store(s1, "A", 2), store(s1, "H", 3, False), store(s2, "T", 1)
+        ids = {}
+        for st, names in [(a, ["Bread", "milk", "Cheese", LONG]), (b, ["Milk", "Eggs", "Cheese", "Cheese (A)"]),
+                          (h, [LONG, "Tea"]), (t, ["Milk"])]:
+            for n, name in enumerate(names, 1):
+                ids[(st, name)] = x("INSERT INTO shop_items (store_id, name, sort_order) VALUES (:s, :n, :o) RETURNING id",
+                                    s=st, n=name, o=n)
+        variant = x("INSERT INTO shop_items (store_id, name, sort_order, mark_kind, variants) "
+                    "VALUES (:s, 'Cola', 9, 'variant', ARRAY['C','Z']::varchar[]) RETURNING id", s=t)
+        for item, name, st in [(ids[(b, "Eggs")], "Eggs", "B"), (ids[(a, "milk")], "Milk old", "A")]:
+            conn.execute(text("INSERT INTO shop_marks (business_date, item_id, status, item_name, store_name, marked_by) "
+                              "VALUES ('2026-12-01', :i, 'buy', :n, :st, :u)"), {"i": item, "n": name, "st": st, "u": uid})
+
+    command.upgrade(cfg, "0027")
+    with engine.connect() as conn:
+        rows = lambda site: conn.execute(text(  # noqa: E731
+            "SELECT name, is_active, sort_order FROM shop_items WHERE site_id = :s ORDER BY sort_order"), {"s": site}).all()
+        long_h = LONG[: 100 - len(" (H)")] + " (H)"
+        assert [r[0] for r in rows(s1)] == ["Milk", "Eggs", "Cheese", "Cheese (A)",  # store B (sort 1)
+                                          "Bread", "milk (A)", "Cheese (A 2)", LONG,  # store A (sort 2)
+                                          long_h, "Tea"]  # hidden store H; its LONG is cut to fit " (H)"
+        assert [r[2] for r in rows(s1)] == list(range(1, 11))
+        assert all(len(r[0]) <= 100 for r in rows(s1))
+        assert [r[1] for r in rows(s1)] == [True] * 8 + [False, False]  # the hidden store's items are hidden
+        assert [r[0] for r in rows(s2)] == ["Milk", "Cola"]  # the same name in another site is left alone
+        assert conn.execute(text("SELECT mark_kind::text, variants FROM shop_items WHERE id = :i"), {"i": variant}).one() == ("variant", ["C", "Z"])
+        marks = conn.execute(text("SELECT item_id, item_name FROM shop_marks ORDER BY item_id")).all()
+        assert sorted(marks) == sorted([(ids[(b, "Eggs")], "Eggs"), (ids[(a, "milk")], "Milk old")])  # history kept
+        assert conn.scalar(text("SELECT to_regclass('shop_stores')")) is None
+        cols = {r[0] for r in conn.execute(text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name IN ('shop_items', 'shop_marks')"))}
+        assert "store_id" not in cols and "store_name" not in cols and "site_id" in cols
+
+    command.downgrade(cfg, "0026")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT site_id, name FROM shop_stores ORDER BY site_id")).all() == [(s1, "Items"), (s2, "Items")]
+        assert conn.scalar(text("SELECT count(*) FROM shop_items")) == 12
+        assert {r[0] for r in conn.execute(text("SELECT store_name FROM shop_marks"))} == {"Items"}
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM shop_items WHERE site_id = :s"), {"s": s1}) == 10
+        assert conn.scalar(text("SELECT count(*) FROM shop_marks")) == 2
