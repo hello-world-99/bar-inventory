@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, cn, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -474,6 +475,8 @@ function PostPanel({ report, lines, valid, ignore, onIgnore }: {
       }),
     onSuccess: done,
   });
+  // deleting the upload asks first, like the other actions a stray tap should not do (task 401, reply 411)
+  const [discarding, setDiscarding] = useState(false);
   const discard = useMutation({
     mutationFn: () => api(`/sales-imports/${report.id}`, { method: "DELETE" }),
     onSuccess: () => {
@@ -522,10 +525,26 @@ function PostPanel({ report, lines, valid, ignore, onIgnore }: {
         >
           {t(allIgnored ? "sales.closeIgnored" : "sales.writeOff")}
         </Button>
-        <Button variant="secondary" disabled={discard.isPending} onClick={() => discard.mutate()}>
+        <Button variant="secondary" disabled={discard.isPending} onClick={() => setDiscarding(true)}>
           {t("sales.discard")}
         </Button>
       </div>
+      {discarding && (
+        <ConfirmDialog
+          title={t("sales.discardTitle", { day: report.sales_date })}
+          confirm={t("sales.discard")}
+          danger
+          pending={discard.isPending}
+          error={discard.error}
+          onConfirm={() => discard.mutate()}
+          onClose={() => {
+            discard.reset();
+            setDiscarding(false);
+          }}
+        >
+          {t("sales.discardText")}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

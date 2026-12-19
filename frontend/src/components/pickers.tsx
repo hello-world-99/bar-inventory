@@ -165,7 +165,7 @@ export function QtyField({
         required
         className="min-w-0 flex-1"
       />
-      <Select value={u ?? ""} disabled={!product || units.length < 2} onChange={(e) => onChange(qty, e.target.value as Unit)} className="w-24 shrink-0">
+      <Select value={u ?? ""} disabled={!product || units.length < 2} onChange={(e) => onChange(qty, e.target.value as Unit)} className="w-20 shrink-0">
         {units.map((x) => (
           <option key={x} value={x}>
             {t(`units.short.${x}`)}

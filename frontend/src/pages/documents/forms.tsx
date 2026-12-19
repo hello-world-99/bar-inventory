@@ -180,7 +180,7 @@ function LineRow({ line, products, locations, showLocation, onChange, onRemove, 
           )}
         </div>
       )}
-      <div className={showLocation ? "sm:col-span-3" : "sm:col-span-4"}>
+      <div className="sm:col-span-4">{/* with the place column too: 4+3+4+1, the quantity was 39 px wide (task 401) */}
         <QtyField product={p} qty={line.qty} unit={line.qty_unit} onChange={(qty, qty_unit) => onChange({ ...line, qty, qty_unit })} />
         {p && base && (line.qty_unit ?? p.unit) !== p.unit && <p className="mt-1 text-xs text-zinc-500">= {fmt(base, p).main}</p>}
         {p && <StockMoves p={p} base={base} moves={moves} locations={locations} />}

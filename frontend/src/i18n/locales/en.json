@@ -569,7 +569,9 @@
     "setStockSave": "Save stock",
     "setStockOnHand": "On hand there now: {{qty}}",
     "ignoreAll": "Every place is ignored: the day will be closed without taking anything off the stock. You can still write a place off later.",
-    "closeIgnored": "Close the day without writing off"
+    "closeIgnored": "Close the day without writing off",
+    "discardTitle": "Delete the upload of {{day}}?",
+    "discardText": "Nothing was written off yet: the stock does not change. The file can be uploaded again."
   },
   "history": {
     "title": "Stock by day",
