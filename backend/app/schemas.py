@@ -52,7 +52,6 @@ class PasswordChange(BaseModel):
 
 
 class SettingsOut(ORM):
-    venue_name: str
     currency: Literal["KRW", "USD"]  # display currency; money is stored in won
     currency_decimals: int
     timezone: str
@@ -69,7 +68,7 @@ class SettingsOut(ORM):
 
 
 class SettingsUpdate(BaseModel):
-    venue_name: str | None = Field(default=None, min_length=1, max_length=128)
+    # no venue name (owner, reply 424); an old page that still sends one gets it ignored, not a 422
     currency: Literal["KRW", "USD"] | None = None  # decimals follow: KRW 0, USD 2
     rate_mode: Literal["auto", "manual"] | None = None
     usd_krw_rate: Decimal | None = Field(default=None, ge=100, le=100000, max_digits=12, decimal_places=4)  # manual mode

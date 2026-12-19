@@ -29,7 +29,6 @@ export interface User {
 }
 
 export interface AppSettings {
-  venue_name: string;
   /** display currency; all money is stored in won */
   currency: "KRW" | "USD";
   currency_decimals: number;

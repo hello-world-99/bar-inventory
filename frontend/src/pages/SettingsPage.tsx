@@ -43,8 +43,7 @@ export function SettingsPage() {
       timezone: d.timezone, business_day_starts_at: d.business_day_starts_at, blind_count: d.blind_count,
       usage_diff_pct: d.usage_diff_pct,
     };
-    // currency and exchange rate are hidden for now (owner, reply 69), and so is the venue name (owner, reply 420:
-    // "not needed for now"): the API and the database still have them, and they are not sent, so they stay as they are
+    // currency and exchange rate are hidden for now (owner, reply 69); the API still has them
     save.mutate(body);
   }
 

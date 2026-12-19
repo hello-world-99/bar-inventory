@@ -137,16 +137,13 @@ def test_settings_update_validation(client, admin_h):
 
 
 
-def test_settings_saved_without_the_venue_name_keep_it(client, admin_h):
-    """The Settings page no longer has the venue name and leaves it out of the save (owner, reply 420; reviewer, 421)."""
-    assert client.patch("/api/v1/settings", json={"venue_name": "CINDER"}, headers=admin_h).status_code == 200
-    page = {"timezone": "Asia/Seoul", "business_day_starts_at": "06:00", "blind_count": False, "usage_diff_pct": "10"}
-    r = client.patch("/api/v1/settings", json=page, headers=admin_h)
+def test_settings_have_no_venue_name(client, admin_h):
+    """Owner, reply 424: no venue name at all. A page from before still sends one: ignored, the save works."""
+    assert "venue_name" not in client.get("/api/v1/settings", headers=admin_h).json()
+    r = client.patch("/api/v1/settings", json={"venue_name": "CINDER", "timezone": "Asia/Seoul"}, headers=admin_h)
     assert r.status_code == 200, r.text
-    assert r.json()["venue_name"] == "CINDER" and r.json()["timezone"] == "Asia/Seoul"
-    assert client.get("/api/v1/settings", headers=admin_h).json()["venue_name"] == "CINDER"
-    # an empty name is refused rather than stored: why the page must leave the field out instead of sending ""
-    assert client.patch("/api/v1/settings", json={**page, "venue_name": ""}, headers=admin_h).status_code == 422
+    assert "venue_name" not in r.json() and r.json()["timezone"] == "Asia/Seoul"
+
 
 def test_change_password_guesses_are_rate_limited(client, admin_h):
     bad = {"current_password": "wrong-password", "new_password": "another-pass-1"}

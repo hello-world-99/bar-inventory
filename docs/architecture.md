@@ -72,7 +72,7 @@ products(id, name, sku, category_id, unit, base_unit, unit_size,
    -- UNIQUE(lower(sku)) WHERE is_active; UNIQUE(barcode) WHERE is_active AND barcode IS NOT NULL
 locations(id, name, description, is_active)          -- UNIQUE(lower(name)) WHERE is_active
 users(id, username, full_name, password_hash, role admin|staff, is_active, token_version)
-settings(id=1, venue_name, currency KRW|USD, currency_decimals, timezone, business_day_starts_at, blind_count,
+settings(id=1, currency KRW|USD, currency_decimals, timezone, business_day_starts_at, blind_count,
          usd_krw_rate NULL, rate_mode auto|manual, rate_source, rate_date, rate_updated_at, rate_checked_at, rate_error)
 
 stock_balances(product_id, location_id, qty_base)  PK(product_id, location_id)

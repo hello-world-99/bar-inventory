@@ -180,3 +180,26 @@ def test_migrations_downgrade_and_upgrade_roundtrip(engine):
     with engine.connect() as c:
         assert c.scalar(text("SELECT count(*) FROM categories WHERE code IS NOT NULL")) == 6  # 5 from 0002 + kitchen (0006)
         assert c.scalar(text("SELECT count(*) FROM pos_item_components")) == 8  # owner-confirmed norms (0006)
+
+
+def test_migration_0028_drops_the_venue_name(engine):
+    """Owner, reply 424: no venue name. 0028 drops the column with its value; downgrade brings it back as 'My Bar'."""
+    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
+    has_column = ("SELECT count(*) FROM information_schema.columns "
+                  "WHERE table_name = 'settings' AND column_name = 'venue_name'")
+    try:
+        command.downgrade(cfg, "0027")
+        with engine.begin() as c:
+            c.execute(text("INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING"))
+            c.execute(text("UPDATE settings SET venue_name = 'CINDER', timezone = 'Asia/Seoul'"))
+        command.upgrade(cfg, "0028")
+        with engine.begin() as c:
+            assert c.scalar(text(has_column)) == 0
+            assert c.scalar(text("SELECT timezone FROM settings WHERE id = 1")) == "Asia/Seoul"  # the rest stays
+        command.downgrade(cfg, "0027")
+        with engine.begin() as c:
+            assert c.scalar(text("SELECT venue_name FROM settings WHERE id = 1")) == "My Bar"
+    finally:
+        command.upgrade(cfg, "head")

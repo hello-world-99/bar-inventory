@@ -14,7 +14,6 @@ class AppSettings(Base):
     __table_args__ = (CheckConstraint("id = 1", name="settings_singleton"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    venue_name: Mapped[str] = mapped_column(String(128), default="My Bar")
     # Money is stored in won; this is the DISPLAY currency (KRW, or USD at usd_krw_rate). Decimals follow it.
     currency: Mapped[str] = mapped_column(String(3), default="KRW")
     currency_decimals: Mapped[int] = mapped_column(SmallInteger, default=0)
