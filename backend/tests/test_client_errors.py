@@ -62,6 +62,16 @@ def test_always_204_and_nothing_logged_for_junk(client, lines):
     assert r.status_code == 204 and len(_entry(lines()[-1])["message"]) == 1000
 
 
+def test_deep_nesting_is_204_not_500(client, lines):
+    """Reply 389, M1: json.loads raises RecursionError on deep nesting; it is junk like any other."""
+    for body in ["[" * 5000 + "]" * 5000, '{"a":' * 3000 + "1" + "}" * 3000]:
+        r = client.post(URL, content=body[:8000], headers={"Content-Type": "application/json"})
+        assert r.status_code == 204
+    r = client.post(URL, content="[" * 4000 + "]" * 4000, headers={"Content-Type": "application/json"})
+    assert r.status_code == 204
+    assert lines() == []
+
+
 def test_limits_per_address_and_overall(lines):
     with TestClient(ProxyHeadersMiddleware(app, trusted_hosts="*")) as c:
         for _ in range(25):

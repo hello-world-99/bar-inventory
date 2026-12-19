@@ -70,7 +70,7 @@ async def client_error(request: Request) -> Response:
         return done
     try:
         raw = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):  # deep nesting ([[[...]]]) is RecursionError, not ValueError (reply 389, M1)
         return done
     if not isinstance(raw, dict):
         return done
