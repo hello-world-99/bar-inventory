@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Alert, Badge, Button, Card, cn } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -34,6 +36,8 @@ export function DailyCountTab({ kitchenId, day, onDay }: { kitchenId: number; da
       nav(`/inventory/${inv.id}`);
     },
   });
+  // a count started by a stray tap stays "In progress" and gets in the way of the real one (task 401): asked first
+  const [asking, setAsking] = useState(false);
   const date = (iso: string) => fmtDate(`${iso}T12:00:00Z`, { weekday: "short", day: "numeric", month: "short" });
 
   if (report.error) return <Alert>{errorMessage(report.error, t)}</Alert>;
@@ -59,19 +63,34 @@ export function DailyCountTab({ kitchenId, day, onDay }: { kitchenId: number; da
                 </Link>
               )}
               {r.count_status === null && isToday && can("inventory_count") && (
-                <Button disabled={start.isPending} onClick={() => start.mutate()}>
+                <Button disabled={start.isPending} onClick={() => setAsking(true)}>
                   {t("daily.start")}
                 </Button>
               )}
               {r.count_status === null && !isToday && <Badge tone="amber">{t("daily.notCounted")}</Badge>}
             </div>
           </div>
-          {start.error && (
+          {start.error && !asking && (
             <div className="mt-3">
               <Alert>{errorMessage(start.error, t)}</Alert>
             </div>
           )}
         </Card>
+        {asking && (
+          <ConfirmDialog
+            title={t("daily.startTitle", { place: r.location_name })}
+            confirm={t("daily.start")}
+            pending={start.isPending}
+            error={start.error}
+            onConfirm={() => start.mutate()}
+            onClose={() => {
+              start.reset();
+              setAsking(false);
+            }}
+          >
+            {t("daily.startText")}
+          </ConfirmDialog>
+        )}
 
         {r.pos_status === "none" && <p className="text-sm text-amber-700">{t("daily.waitingFile")}</p>}
         {r.pos_status === "draft" && <p className="text-sm text-zinc-500">{t("daily.draftFile")}</p>}

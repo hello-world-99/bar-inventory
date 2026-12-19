@@ -30,17 +30,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 );
 Button.displayName = "Button";
 
+// Full width unless the caller gives its own width: `cn` only joins, and in Tailwind's CSS `w-full` comes after
+// `w-24` and won - the unit select of a quantity took the whole row and squeezed the number to ~20 px (task 401).
+export const fullWidth = (className?: string) => (className && /(^|\s)w-/.test(className) ? "" : "w-full");
 const control =
-  "block w-full min-h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm placeholder:text-zinc-400 " +
+  "block min-h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm placeholder:text-zinc-400 " +
   "focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 disabled:bg-zinc-100";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
-  <input ref={ref} className={cn(control, className)} {...props} />
+  <input ref={ref} className={cn(control, fullWidth(className), className)} {...props} />
 ));
 Input.displayName = "Input";
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, ...props }, ref) => <select ref={ref} className={cn(control, "pr-8", className)} {...props} />,
+  ({ className, ...props }, ref) => <select ref={ref} className={cn(control, fullWidth(className), "pr-8", className)} {...props} />,
 );
 Select.displayName = "Select";
 

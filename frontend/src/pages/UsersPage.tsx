@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/AuthContext";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import type { Role, User } from "@/lib/types";
@@ -90,14 +91,35 @@ export function UsersPage() {
 
   const toggle = useMutation({
     mutationFn: (u: User) => api<User>(`/users/${u.id}`, { method: "PATCH", body: { is_active: !u.is_active } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      setDeactivating(null);
+      void qc.invalidateQueries({ queryKey: ["users"] });
+    },
   });
+  // deactivating signs the person out: asked first, one stray tap must not do it (task 401). Activating is not asked.
+  const [deactivating, setDeactivating] = useState<User | null>(null);
 
   return (
     <>
       <PageHeader title={t("users.title")} actions={editing === null && <Button onClick={() => setEditing("new")}>{t("users.new")}</Button>} />
       {editing && <UserForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />}
-      {toggle.error && (
+      {deactivating && (
+        <ConfirmDialog
+          title={t("users.deactivateTitle", { name: deactivating.full_name || deactivating.username })}
+          confirm={t("users.deactivate")}
+          danger
+          pending={toggle.isPending}
+          error={toggle.error}
+          onConfirm={() => toggle.mutate(deactivating)}
+          onClose={() => {
+            toggle.reset();
+            setDeactivating(null);
+          }}
+        >
+          {t("users.deactivateText")}
+        </ConfirmDialog>
+      )}
+      {toggle.error && !deactivating && (
         <div className="mb-4">
           <Alert>{errorMessage(toggle.error, t)}</Alert>
         </div>
@@ -135,7 +157,7 @@ export function UsersPage() {
                       {t("common.edit")}
                     </Button>
                     {u.id !== me?.id && (
-                      <Button variant="ghost" disabled={toggle.isPending} onClick={() => toggle.mutate(u)}>
+                      <Button variant="ghost" disabled={toggle.isPending} onClick={() => (u.is_active ? setDeactivating(u) : toggle.mutate(u))}>
                         {u.is_active ? t("users.deactivate") : t("users.activate")}
                       </Button>
                     )}

@@ -125,7 +125,9 @@
     "newPassword": "New password (optional)",
     "deactivate": "Deactivate",
     "activate": "Activate",
-    "passwordHint": "At least 8 characters"
+    "passwordHint": "At least 8 characters",
+    "deactivateTitle": "Deactivate {{name}}?",
+    "deactivateText": "They will be signed out and cannot sign in until an administrator activates them again. Their history stays."
   },
   "settings": {
     "title": "Settings",
@@ -656,7 +658,9 @@
     "diff": "Diff",
     "diffHint": "Used minus the POS file; red above {{pct}}% and at least one unit",
     "bookStart": "Book stock at the start of the day (no count the day before)",
-    "legend": "Used = start + in − left. Start is the count of the day before; In is receipts and transfers. Red: more than {{pct}}% and at least one unit off the POS file."
+    "legend": "Used = start + in − left. Start is the count of the day before; In is receipts and transfers. Red: more than {{pct}}% and at least one unit off the POS file.",
+    "startTitle": "Start tonight's count at {{place}}?",
+    "startText": "The count stays open (In progress) until someone completes or cancels it."
   },
   "site": {
     "view": "View",

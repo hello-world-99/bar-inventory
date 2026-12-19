@@ -25,6 +25,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { useSites } from "./pickers";
 import { useAuth } from "@/auth/AuthContext";
 import { loadQueue } from "@/lib/countQueue";
+import { openDialog } from "@/lib/dialogs";
 import type { Permission } from "@/lib/types";
 import { ChangePasswordDialog } from "./ChangePassword";
 import { Modal } from "./Modal";
@@ -191,12 +192,8 @@ export function Layout() {
 
   useEffect(() => setOpen(false), [location.pathname]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  // the phone menu is a dialog like the others: Escape closes it (the top one only), the page under it does not scroll
+  useEffect(() => (open ? openDialog(() => () => setOpen(false)) : undefined), [open]);
 
   return (
     <div className="min-h-screen lg:flex">
