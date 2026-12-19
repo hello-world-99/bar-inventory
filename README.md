@@ -128,6 +128,7 @@ The app runs on a small VPS (AWS Lightsail, Seoul, Ubuntu 24.04) and is reached 
   install -d -m 700 logs && docker compose logs --timestamps --since 168h </dev/null | gzip > logs/pre-deploy-$(date +%Y%m%d-%H%M%S).log.gz && chmod 600 logs/*.gz && find logs -name 'pre-deploy-*.log.gz' -mtime +30 -delete
   ```
   The logs hold client addresses and user ids, hence 700/600. `logs/` is not in git.
+- **A frontend-only deploy** is `docker compose up -d --build --no-deps web`. Without `--no-deps`, `up` also recreates the backend whenever its image changed, even if only a test under `backend/` did (agent-room, replies 422-423).
 - **A deploy with a migration** runs the migration when the backend starts, so everything is checked before `up`:
   1. Take a fresh dump: `docker compose exec -T backup pgtool dump`. Stop the script (`exit 1`) if it fails. In a script sent as `ssh … 'sh -s' < script`, give every `docker compose exec` that has no heredoc of its own `</dev/null`, or it reads the rest of the script. Do not pipe the dump's output through `| tail`: the server's `sh` (dash) has no `pipefail`, and the failure would be lost (agent-room, reply 365).
   2. Take a snapshot of the data the migration changes. Check it is **not empty** before going on, and stop the script otherwise. Run `psql` directly; wrapping it in `eval` broke the quoting of `-F '|'` once, and the deploy went on with empty files (agent-room, reply 390).
