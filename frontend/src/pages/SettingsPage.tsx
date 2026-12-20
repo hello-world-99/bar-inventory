@@ -120,6 +120,15 @@ function BackupsCard() {
     refetchInterval: 5 * 60_000,
   });
   const s = q.data;
+  if (q.isError && !s) {
+    // not silently gone: the admin must tell "no block" from "broken" (reviewer, reply 440)
+    return (
+      <Card className="mt-6 max-w-2xl">
+        <h2 className="mb-3 text-base font-semibold">{t("settings.backups.title")}</h2>
+        <Alert>{errorMessage(q.error, t)}</Alert>
+      </Card>
+    );
+  }
   if (!s) return null;
   const r2 = s.r2;
   const counted = r2 && r2.used_bytes !== null && r2.cap_bytes !== null && r2.warn_bytes !== null;
