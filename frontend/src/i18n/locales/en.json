@@ -137,7 +137,21 @@
     "usageDiffPct": "Daily kitchen count: red above, %",
     "usageDiffPctHint": "A product is red when what really left the kitchen differs from the POS file by more than this percent (and by at least one unit).",
     "blindCountHint": "Has no effect at the moment: every role (including staff) may review counts, so everyone sees the expected quantities.",
-    "businessDayHint": "Between closing and the next opening (e.g. 06:00): a count after midnight still belongs to the same day."
+    "businessDayHint": "Between closing and the next opening (e.g. 06:00): a count after midnight still belongs to the same day.",
+    "backups": {
+      "title": "Backups",
+      "ok": "OK",
+      "problem": "Problem",
+      "unavailable": "No status from the backup service: it is not running or not reporting.",
+      "stale": "The backup service has not reported since {{time}}: it may be stopped.",
+      "checked": "Checked {{time}}",
+      "r2": "Off-site copy (Cloudflare R2)",
+      "r2Off": "Not configured on this computer.",
+      "r2NotCounted": "The bucket size has not been counted yet.",
+      "used": "{{used}} of {{cap}} (warning at {{warn}}; uploads stop at {{cap}})",
+      "forecast": "Forecast at the current dump size: {{forecast}}",
+      "counted": "Counted {{time}}"
+    }
   },
   "units": {
     "short": {

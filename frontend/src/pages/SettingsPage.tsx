@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
-import type { AppSettings } from "@/lib/types";
+import type { AppSettings, BackupStatus } from "@/lib/types";
+import { useDateTime } from "@/lib/format";
 import { TimeInput } from "@/components/DateInputs";
 import { isTime } from "@/lib/dateInput";
 
@@ -100,6 +101,76 @@ export function SettingsPage() {
           </div>
         </form>
       </Card>
+      <BackupsCard />
     </>
+  );
+}
+
+/** GB as Cloudflare counts them (10^9 bytes). */
+const gb = (b: number) => `${(b / 1e9).toFixed(2)} GB`;
+const iso = (epoch: number) => new Date(epoch * 1000).toISOString();
+
+/** Settings → Backups (owner, reply 436): dumps fresh, the R2 copy working, the bucket size against its cap. */
+function BackupsCard() {
+  const { t } = useTranslation();
+  const dt = useDateTime();
+  const q = useQuery({
+    queryKey: ["backup-status"],
+    queryFn: () => api<BackupStatus>("/settings/backup-status"),
+    refetchInterval: 5 * 60_000,
+  });
+  const s = q.data;
+  if (!s) return null;
+  const r2 = s.r2;
+  const counted = r2 && r2.used_bytes !== null && r2.cap_bytes !== null && r2.warn_bytes !== null;
+  const pct = counted ? Math.min(100, (r2.used_bytes! / r2.cap_bytes!) * 100) : 0;
+  const overWarn = counted && r2.used_bytes! > r2.warn_bytes!;
+  return (
+    <Card className="mt-6 max-w-2xl">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h2 className="text-base font-semibold">{t("settings.backups.title")}</h2>
+        {s.available && !s.stale && (
+          <Badge tone={s.healthy ? "green" : "red"}>{s.healthy ? t("settings.backups.ok") : t("settings.backups.problem")}</Badge>
+        )}
+      </div>
+      {!s.available ? (
+        <Alert>{t("settings.backups.unavailable")}</Alert>
+      ) : (
+        <div className="grid gap-3 text-sm">
+          {s.stale && <Alert>{t("settings.backups.stale", { time: dt(iso(s.checked_at!)) })}</Alert>}
+          {!s.healthy && s.problem && (
+            <pre className="whitespace-pre-wrap break-words rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-sans text-red-800">
+              {s.problem}
+            </pre>
+          )}
+          <div className="text-xs text-zinc-500">{t("settings.backups.checked", { time: dt(iso(s.checked_at!)) })}</div>
+          <div>
+            <div className="font-medium text-zinc-700">{t("settings.backups.r2")}</div>
+            {!s.r2_configured ? (
+              <div className="text-zinc-500">{t("settings.backups.r2Off")}</div>
+            ) : !counted ? (
+              <div className="text-zinc-500">{t("settings.backups.r2NotCounted")}</div>
+            ) : (
+              <div className="mt-1 grid gap-1">
+                <div className={overWarn ? "text-red-700" : undefined}>
+                  {t("settings.backups.used", { used: gb(r2.used_bytes!), cap: gb(r2.cap_bytes!), warn: gb(r2.warn_bytes!) })}
+                </div>
+                <div className="h-2 overflow-hidden rounded bg-zinc-100" aria-hidden>
+                  <div className={overWarn ? "h-full bg-red-500" : "h-full bg-emerald-500"} style={{ width: `${pct}%` }} />
+                </div>
+                {r2.forecast_bytes !== null && (
+                  <div className={r2.forecast_bytes > r2.cap_bytes! ? "text-red-700" : "text-zinc-600"}>
+                    {t("settings.backups.forecast", { forecast: gb(r2.forecast_bytes) })}
+                  </div>
+                )}
+                {r2.counted_at !== null && (
+                  <div className="text-xs text-zinc-500">{t("settings.backups.counted", { time: dt(iso(r2.counted_at)) })}</div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

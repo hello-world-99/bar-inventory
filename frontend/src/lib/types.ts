@@ -611,3 +611,21 @@ export interface PendingDays {
   days: string[];
   more: number;
 }
+
+/** GET /settings/backup-status: what the backup service last found (times in epoch seconds, sizes in bytes). */
+export interface BackupStatus {
+  available: boolean;
+  stale: boolean;
+  checked_at: number | null;
+  healthy: boolean | null;
+  problem: string | null;
+  /** false on a machine without the off-site copy (the PC) */
+  r2_configured: boolean | null;
+  r2: {
+    used_bytes: number | null;
+    cap_bytes: number | null;
+    warn_bytes: number | null;
+    forecast_bytes: number | null;
+    counted_at: number | null;
+  } | null;
+}

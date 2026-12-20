@@ -119,19 +119,22 @@ echo "$*" >> "$FAKE_LOG"
 prev=""
 for a in "$@"; do [ "$prev" = --files-from-raw ] && sed 's/^/  sent /' "$a" >> "$FAKE_LOG"; prev=$a; done
 case "$1" in
-  size) [ -n "${FAKE_SIZE_RC:-}" ] && { echo "size error" >&2; exit "$FAKE_SIZE_RC"; }; printf '%s\n' "$FAKE_SIZE" ;;
+  # like rclone v1.76 in the image (reviewer, reply 438): a notice on stderr, then the JSON with "fs" on stdout
+  size) echo '2026/12/20 08:46:44 NOTICE: Config file "/root/.config/rclone/rclone.conf" not found - using defaults' >&2
+    [ -n "${FAKE_SIZE_RC:-}" ] && { printf 'Failed to size: "https://%s.r2.cloudflarestorage.com"\tdenied\n' "$R2_ACCOUNT_ID" >&2; exit "$FAKE_SIZE_RC"; }
+    printf '%s\n' "$FAKE_SIZE" ;;
 esac
 exit 0
 STUB
 chmod +x "$fake/rclone"
 r2() { # run pgtool with the stub, a bucket and keys; every 30 min, recent 31 days, daily 90 days
-  PATH="$fake:$PATH" FAKE_LOG="$BACKUP_DIR/../rclone-$$.log" R2_BUCKET=cinder-backups R2_ACCOUNT_ID=a \
+  PATH="$fake:$PATH" FAKE_LOG="$BACKUP_DIR/../rclone-$$.log" R2_BUCKET=cinder-backups R2_ACCOUNT_ID=acc0unt1d \
     R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s BACKUP_EVERY_MIN=30 "$PGTOOL" "$@"
 }
 copies() { cat "$BACKUP_DIR/../rclone-$$.log" 2>/dev/null | grep -c '^copy'; }
 sent() { cat "$BACKUP_DIR/../rclone-$$.log" 2>/dev/null | sed -n 's/^  sent //p' | tr '\n' ' '; }
 new_r2() { new_dir; rm -f "$BACKUP_DIR/../rclone-$$.log"; }
-sz() { printf '{"count":3,"bytes":%s,"sizeless":0}' "$1"; }
+sz() { printf '{"count":3,"bytes":%s,"sizeless":0,"fs":"r2:cinder-backups"}' "$1"; }
 mkb() { head -c "$2" /dev/zero > "$BACKUP_DIR/$PGDATABASE-$1.dump"; } # NAME BYTES, mtime now
 today=$(date '+%Y%m%d')
 
@@ -205,6 +208,39 @@ out=$(r2 health); check "forecast > cap -> unhealthy" $? 1
 case "$out" in *"R2 forecast 9.47 GB > cap 8.00 GB"*) ok "forecast says why" ;; *) bad "forecast says why: [$out]" ;; esac
 FAKE_SIZE=$(sz 50000000) R2_RECENT_DAYS=7 R2_DAILY_DAYS=0 r2 offsite >/dev/null
 R2_RECENT_DAYS=7 R2_DAILY_DAYS=0 r2 health >/dev/null; check "forecast uses R2_RECENT_DAYS/R2_DAILY_DAYS (6 MB x 336 = 2 GB) -> healthy" $? 0
+# --- the status for the Settings page (reviewer, reply 438): numbers only in backup.env, the reason in problem.txt
+st=$(mktemp -d)
+val() { sed -n "s/^$1=//p" "$st/backup.env"; }
+new_r2
+mkb "$today-000000" 100000
+BACKUP_STATUS_DIR=$st R2_BUCKET= BACKUP_EVERY_MIN=30 "$PGTOOL" health >/dev/null; check "status: no bucket, healthy -> rc 0" $? 0
+check "status: no bucket -> healthy=1 r2=0, no R2 numbers" "$(grep -c . "$st/backup.env") $(val healthy) $(val r2)" "3 1 0"
+check "status: healthy -> empty problem.txt" "$(wc -c < "$st/problem.txt" | tr -d ' ')" 0
+case "$(val checked_at)" in *[!0-9]* | '') bad "status: checked_at is epoch [$(val checked_at)]" ;; *) ok "status: checked_at is epoch" ;; esac
+check "status: files are 0644" "$(stat -c %a "$st/backup.env") $(stat -c %a "$st/problem.txt")" "644 644"
+check "status: no temporary files left" "$(ls -A "$st" | tr '\n' ' ')" "backup.env problem.txt "
+FAKE_SIZE=$(sz 180000000) r2 offsite >/dev/null
+BACKUP_STATUS_DIR=$st r2 health >/dev/null; check "status: R2 counted -> healthy" $? 0
+check "status: R2 numbers" "$(val healthy) $(val r2) $(val used_bytes) $(val cap_bytes) $(val warn_bytes) $(val forecast_bytes)" \
+  "1 1 180000000 8000000000 5000000000 157800000"
+case "$(val counted_at)" in *[!0-9]* | '') bad "status: counted_at is epoch [$(val counted_at)]" ;; *) ok "status: counted_at is epoch" ;; esac
+# a failure whose text has the account id (the endpoint), quotes and a tab
+FAKE_SIZE_RC=1 r2 offsite >/dev/null 2>&1
+BACKUP_STATUS_DIR=$st r2 health >/dev/null; check "status: failing -> unhealthy" $? 1
+check "status: failing -> healthy=0" "$(val healthy)" 0
+grep -q 'offsite copy failing' "$st/problem.txt"; check "status: the reason is in problem.txt" $? 0
+grep -q '"https://\*\*\*.r2.cloudflarestorage.com"' "$st/problem.txt"; check "status: quotes kept as text, account id masked" $? 0
+check "status: the account id is nowhere" "$(cat "$st/problem.txt" "$BACKUP_DIR/.offsite-failed" | grep -c acc0unt1d)" 0
+check "status: the R2 info line is not a problem" "$(grep -c '^R2: ' "$st/problem.txt")" 0
+# a stop at the cap, then a failure: the failure is what health says now (reviewer, reply 438, observation 2)
+FAKE_SIZE=$(sz 9000000000) r2 offsite >/dev/null 2>&1
+FAKE_SIZE_RC=1 r2 offsite >/dev/null 2>&1
+check "cap then failure: .offsite-full cleared" "$([ -e "$BACKUP_DIR/.offsite-full" ] && echo yes || echo no)" no
+head -c 2000 /dev/zero | tr '\0' x > "$BACKUP_DIR/.offsite-failed"
+BACKUP_STATUS_DIR=$st r2 health >/dev/null
+check "status: problem.txt is at most 500 bytes" "$(wc -c < "$st/problem.txt" | tr -d ' ')" 500
+rm -rf "$st"
+
 rm -rf "$fake"
 
 # --- failures inside functions called as `f || …` / `if x=$(f)` are not hidden (reviewer, reply 339 P1)

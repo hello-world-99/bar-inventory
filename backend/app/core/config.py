@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # backend must not serve it. `python -m app.cli guard` (first step of the container) stops the start.
     moved_to: str = ""
 
+    # What the backup service last found (backup/pgtool.sh, `health`): backup.env + problem.txt, mounted read-only.
+    backup_status_dir: str = "/status"
+
 
 @lru_cache
 def get_settings() -> Settings:

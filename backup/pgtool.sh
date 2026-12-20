@@ -41,9 +41,13 @@ R2_DAILY_DAYS="${R2_DAILY_DAYS:-90}"
 FAILED="$DIR/.offsite-failed"
 OK="$DIR/.offsite-ok"
 FULL="$DIR/.offsite-full"
-USAGE="$DIR/.offsite-usage" # "<bytes in bucket> <forecast> <newest dump bytes> <counted at>"
+USAGE="$DIR/.offsite-usage" # "<bytes in bucket> <forecast> <newest dump bytes> <counted at, epoch>"
+# What `health` found, for the Settings page (backend mounts it read-only): backup.env (numbers only) + problem.txt.
+STATUS_DIR="${BACKUP_STATUS_DIR:-/status}"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }
+# The R2 account id is in rclone's error texts (the endpoint): never in a file, a log line or the Settings page.
+mask() { if [ -n "${R2_ACCOUNT_ID:-}" ]; then sed "s/$R2_ACCOUNT_ID/***/g"; else cat; fi; }
 psql_admin() { psql -X -q -v ON_ERROR_STOP=1 -d postgres "$@"; }
 now() { echo "${PGTOOL_NOW:-$(date +%s)}"; } # PGTOOL_NOW: tests only
 
@@ -65,6 +69,7 @@ dump() {
   log "dump ok: $(basename "$out") ($(du -h "$out" | cut -f1))"
   rotate
   offsite || true # a failed copy is reported by `health`, the local dump stands
+  health > /dev/null 2>&1 || true # Settings shows the new state now, not at the next healthcheck
 }
 
 # Epoch of a dump from its name <db>-YYYYMMDD-HHMMSS.dump (local time in TZ); empty for other names.
@@ -125,9 +130,12 @@ gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }
 
 # Bytes in the whole bucket (every object, whatever its name) from `rclone size --json`. Parsed strictly (the
 # image has no jq): output we do not recognise, or objects without a size, stop the upload instead of passing.
+# Only stdout is parsed: rclone writes notices to stderr (v1.76: "Config file ... not found - using defaults").
 r2_used() {
-  out=$(timeout "$OFFSITE_TIMEOUT" rclone size "r2:$R2_BUCKET" --json 2>&1) ||
-    { echo "cannot count the bucket size: $(echo "$out" | tail -n 3)"; return 1; }
+  err="$DIR/.offsite.size-err"
+  out=$(timeout "$OFFSITE_TIMEOUT" rclone size "r2:$R2_BUCKET" --json 2>"$err") ||
+    { echo "cannot count the bucket size: $(tail -n 3 "$err")"; rm -f "$err"; return 1; }
+  rm -f "$err"
   out=$(echo "$out" | tr -d ' \t\r\n')
   case "$out" in '{'*'}') ;; *) echo "cannot count the bucket size: unexpected output [$out]"; return 1 ;; esac
   case "$out" in *'"sizeless":0,'* | *'"sizeless":0}') ;; *)
@@ -162,7 +170,7 @@ offsite_run() {
   last=0
   [ -n "$n" ] && last=$(stat -c %s "$n")
   forecast=$((last * (per_day * R2_RECENT_DAYS + R2_DAILY_DAYS)))
-  echo "$used $forecast $last $(date '+%Y-%m-%d %H:%M:%S %Z')" > "$USAGE"
+  echo "$used $forecast $last $(date +%s)" > "$USAGE"
   # Checked on every run from the bucket itself, never from a counter kept here. Two runs at once (a manual
   # `pgtool offsite` during a scheduled one) can both pass: at most one more batch, the margin cap -> 10 GB covers it.
   if [ $((used + new)) -gt "$R2_MAX_BYTES" ]; then
@@ -197,9 +205,11 @@ offsite() {
     log "offsite STOPPED: $msg"
     return 1
   else
-    { date '+%Y-%m-%d %H:%M:%S %Z'; echo "$msg" | tail -n 5; } > "$FAILED"
+    msg=$(echo "$msg" | tail -n 5 | mask)
+    { date '+%Y-%m-%d %H:%M:%S %Z'; echo "$msg"; } > "$FAILED"
+    rm -f "$FULL" # the current reason, not an old stop; a full bucket shows again at the next good count
     log "offsite FAILED (r2:$R2_BUCKET):"
-    echo "$msg" | tail -n 5
+    echo "$msg"
     return 1
   fi
 }
@@ -217,7 +227,7 @@ offsite_verify() {
   rm -rf "$tmpd"
 }
 
-health() {
+health_check() {
   stale=$(stale_min)
   find "$DIR" -name "$DB-*.dump" -mmin -"$stale" | grep -q . || {
     echo "no dump in the last $stale minutes"
@@ -228,7 +238,7 @@ health() {
   [ -s "$USAGE" ] && read -r used forecast last at < "$USAGE"
   if is_uint "$used" && is_uint "$forecast" && is_uint "$last"; then
     echo "R2: $(gb "$used") of cap $(gb "$R2_MAX_BYTES") (warn at $(gb "$R2_WARN_BYTES")), forecast $(gb "$forecast")" \
-      "at $(awk -v b="$last" 'BEGIN { printf "%.2f MB", b / 1e6 }') per dump; counted $at"
+      "at $(awk -v b="$last" 'BEGIN { printf "%.2f MB", b / 1e6 }') per dump; counted $(date -d "@$at" '+%Y-%m-%d %H:%M %Z')"
   else
     echo "R2: size not counted yet"
   fi
@@ -261,6 +271,43 @@ health() {
     echo "R2 forecast $(gb "$forecast") > cap $(gb "$R2_MAX_BYTES"): dumps grew, keep fewer or raise the cap"
     return 1
   fi
+}
+
+# The healthcheck: prints what health_check found and leaves it for the Settings page.
+health() {
+  if out=$(health_check 2>&1); then rc=0; else rc=$?; fi
+  out=$(echo "$out" | mask)
+  [ -z "$out" ] || echo "$out"
+  write_status "$rc" "$out" || true # a status file it cannot write must not turn the healthcheck red
+  return "$rc"
+}
+
+# backup.env: key=value, whole numbers only, times as epoch seconds; problem.txt: the reason as plain text (without
+# the "R2: ..." info line), at most 500 bytes. Each written to a temporary file in the same folder, then renamed.
+write_status() { # RC OUTPUT
+  [ -d "$STATUS_DIR" ] || return 0
+  r2=0
+  [ -n "$R2_BUCKET" ] && r2=1
+  used="" forecast="" last="" at=""
+  if [ -s "$USAGE" ]; then read -r used forecast last at < "$USAGE" || true; fi
+  healthy=0
+  [ "$1" = 0 ] && healthy=1
+  tmp="$STATUS_DIR/.backup.env.$$"
+  {
+    echo "checked_at=$(now)"
+    echo "healthy=$healthy"
+    echo "r2=$r2"
+    if [ "$r2" = 1 ] && is_uint "$used" && is_uint "$forecast" && is_uint "$at"; then
+      echo "used_bytes=$used"
+      echo "cap_bytes=$R2_MAX_BYTES"
+      echo "warn_bytes=$R2_WARN_BYTES"
+      echo "forecast_bytes=$forecast"
+      echo "counted_at=$at"
+    fi
+  } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS_DIR/backup.env" || { rm -f "$tmp"; return 1; }
+  tmp="$STATUS_DIR/.problem.txt.$$"
+  { [ -z "$2" ] || printf '%s\n' "$2" | grep -v '^R2: ' | head -c 500; } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS_DIR/problem.txt" ||
+    { rm -f "$tmp"; return 1; }
 }
 
 # Once a month, after the first scheduled dump: restore the newest dump from the bucket into a scratch database.

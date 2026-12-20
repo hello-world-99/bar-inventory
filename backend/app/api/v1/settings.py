@@ -8,8 +8,8 @@ from app.core.config import get_settings
 from app.api.deps import CurrentUser, DbSession, require
 from app.core.permissions import Perm
 from app.models import AppSettings, User
-from app.schemas import SettingsOut, SettingsUpdate
-from app.services import fx
+from app.schemas import BackupStatusOut, SettingsOut, SettingsUpdate
+from app.services import backup_status, fx
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -64,3 +64,10 @@ def update_rate_now(_: Admin, db: DbSession) -> AppSettings:
     if row.rate_mode != "auto":
         raise HTTPException(422, {"code": "rate_is_manual", "message": "The rate is typed in manually; switch to automatic first"})
     return fx.update_rate(db, force=True)
+
+
+@router.get("/backup-status", response_model=BackupStatusOut)
+def get_backup_status(_: Admin) -> dict:
+    """What the backup service last found: dumps fresh, the R2 copy working, the bucket size against its cap.
+    Read from files the backup service writes; nothing here touches the network or the backups."""
+    return backup_status.read_status()

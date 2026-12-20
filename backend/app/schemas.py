@@ -67,6 +67,25 @@ class SettingsOut(ORM):
     rate_error: str | None
 
 
+class BackupR2Out(BaseModel):
+    # None while the bucket has not been counted yet; bytes as Cloudflare counts them (GB = 10^9)
+    used_bytes: int | None
+    cap_bytes: int | None
+    warn_bytes: int | None
+    forecast_bytes: int | None
+    counted_at: int | None  # epoch seconds
+
+
+class BackupStatusOut(BaseModel):
+    available: bool  # False: no status from the backup service (not running, older image, unreadable file)
+    stale: bool = False  # the last check is older than three healthcheck intervals
+    checked_at: int | None = None  # epoch seconds
+    healthy: bool | None = None
+    problem: str | None = None  # why it is unhealthy, as `pgtool health` says it
+    r2_configured: bool | None = None  # False on a machine without the off-site copy (the PC)
+    r2: BackupR2Out | None = None
+
+
 class SettingsUpdate(BaseModel):
     # no venue name (owner, reply 424); an old page that still sends one gets it ignored, not a 422
     currency: Literal["KRW", "USD"] | None = None  # decimals follow: KRW 0, USD 2

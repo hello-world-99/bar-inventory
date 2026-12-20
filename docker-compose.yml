@@ -41,6 +41,9 @@ services:
       RATE_AUTO_UPDATE: ${RATE_AUTO_UPDATE:-false}
       # set on the machine the app has moved away from: the backend then refuses to start (README, "Two copies")
       MOVED_TO: ${MOVED_TO:-}
+    volumes:
+      # Settings -> Backups: what the backup service last found (two small files; read-only, no dumps in it)
+      - ./backup-status:/status:ro
     depends_on:
       db:
         condition: service_healthy
@@ -69,9 +72,12 @@ services:
       R2_DAILY_DAYS: ${R2_DAILY_DAYS:-90}
     volumes:
       - ./backups:/backups
+      - ./backup-status:/status
     healthcheck:
       # unhealthy (`docker compose ps`) when no fresh dump (3 intervals, or 26 hours for a daily one),
-      # or when the off-site copy to R2 is failing; `docker compose exec backup pgtool health` says why
+      # or when the off-site copy to R2 is failing; `docker compose exec backup pgtool health` says why.
+      # Each check also writes ./backup-status for Settings; backend/app/services/backup_status.py counts
+      # three of these intervals as "stale": change it there too.
       test: ["CMD", "pgtool", "health"]
       interval: 10m
       timeout: 10s
