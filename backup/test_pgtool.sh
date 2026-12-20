@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for pgtool.sh: retention tiers, day boundary in TZ, health, a failed off-site copy.
+# Tests for pgtool.sh: retention tiers, day boundary in TZ, health, a failed off-site copy, the R2 size cap.
 #   docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm backup-tests
 # Works in a temporary folder; the only database access is one read-only pg_dump (test "dump").
 set -u
@@ -110,6 +110,102 @@ else
 fi
 R2_BUCKET= "$PGTOOL" offsite >/dev/null; check "no bucket: offsite is a no-op" $? 0
 check "no bucket: markers cleared" "$(ls -A "$BACKUP_DIR" | grep -c '^\.offsite')" 0
+
+# --- the R2 size cap (owner, reply 432): rclone is a stub that answers `size` from FAKE_SIZE and logs every call
+fake=$(mktemp -d)
+cat > "$fake/rclone" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+prev=""
+for a in "$@"; do [ "$prev" = --files-from-raw ] && sed 's/^/  sent /' "$a" >> "$FAKE_LOG"; prev=$a; done
+case "$1" in
+  size) [ -n "${FAKE_SIZE_RC:-}" ] && { echo "size error" >&2; exit "$FAKE_SIZE_RC"; }; printf '%s\n' "$FAKE_SIZE" ;;
+esac
+exit 0
+STUB
+chmod +x "$fake/rclone"
+r2() { # run pgtool with the stub, a bucket and keys; every 30 min, recent 31 days, daily 90 days
+  PATH="$fake:$PATH" FAKE_LOG="$BACKUP_DIR/../rclone-$$.log" R2_BUCKET=cinder-backups R2_ACCOUNT_ID=a \
+    R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s BACKUP_EVERY_MIN=30 "$PGTOOL" "$@"
+}
+copies() { cat "$BACKUP_DIR/../rclone-$$.log" 2>/dev/null | grep -c '^copy'; }
+sent() { cat "$BACKUP_DIR/../rclone-$$.log" 2>/dev/null | sed -n 's/^  sent //p' | tr '\n' ' '; }
+new_r2() { new_dir; rm -f "$BACKUP_DIR/../rclone-$$.log"; }
+sz() { printf '{"count":3,"bytes":%s,"sizeless":0}' "$1"; }
+mkb() { head -c "$2" /dev/zero > "$BACKUP_DIR/$PGDATABASE-$1.dump"; } # NAME BYTES, mtime now
+today=$(date '+%Y%m%d')
+
+new_r2
+mkb "$today-000000" 100000; mkb "$today-003000" 100000
+FAKE_SIZE=$(sz 180000000) r2 offsite >/dev/null; check "cap: well below -> offsite ok" $? 0
+check "cap: recent and daily/ both copied" "$(copies)" 2
+grep -q "^copy $BACKUP_DIR r2:cinder-backups/daily --files-from-raw" "$BACKUP_DIR/../rclone-$$.log"; check "daily/ is copied from the local file" $? 0
+check "cap: recent gets both, daily/ only the first of the day" "$(sent)" "bar-$today-000000.dump bar-$today-003000.dump bar-$today-000000.dump "
+check "cap: no list files left behind" "$(ls -A "$BACKUP_DIR" | grep -c '^\.offsite\.')" 0
+out=$(FAKE_SIZE=$(sz 180000000) r2 health); check "cap: below warn -> healthy" $? 0
+case "$out" in *"R2: 0.18 GB of cap 8.00 GB (warn at 5.00 GB), forecast 0.16 GB at 0.10 MB per dump"*) ok "health always prints the bucket size" ;;
+  *) bad "health prints the size: [$out]" ;; esac
+
+# which dump is the daily one: the same rule as the local daily tier; 00:00 missed -> 00:30
+new_r2
+mkb "$today-003000" 10; mkb "$today-010000" 10
+FAKE_SIZE=$(sz 0) r2 offsite >/dev/null
+check "daily/: 00:00 missed -> 00:30 is the daily one" "$(sent)" "bar-$today-003000.dump bar-$today-010000.dump bar-$today-003000.dump "
+FAKE_SIZE=$(sz 0) R2_DAILY_DAYS=0 r2 offsite >/dev/null
+check "R2_DAILY_DAYS=0: no daily/ copy" "$(grep -c "^copy .*/daily" "$BACKUP_DIR/../rclone-$$.log")" 1
+
+new_r2
+mkb "$today-000000" 100000
+FAKE_SIZE=$(sz 5200000000) r2 offsite >/dev/null; check "warn: uploads go on" $? 0
+check "warn: copied" "$(copies)" 2
+out=$(FAKE_SIZE=$(sz 5200000000) r2 health); check "warn: 5.2 GB -> unhealthy" $? 1
+case "$out" in *"R2 nearly full: 5.20 GB"*) ok "warn says why" ;; *) bad "warn says why: [$out]" ;; esac
+
+new_r2
+mkb "$today-000000" 100000; mkb "$today-003000" 100000
+FAKE_SIZE=$(sz 7999900000) r2 offsite >/dev/null 2>&1; check "cap: used + new > cap -> offsite fails" $? 1
+check "cap: rclone copy not called" "$(copies)" 0
+check "cap: stop recorded" "$([ -s "$BACKUP_DIR/.offsite-full" ] && echo yes || echo no)" yes
+check "cap: the local dumps stay" "$(count)" 2
+out=$(r2 health); check "cap: health -> unhealthy" $? 1
+case "$out" in *"uploads stopped at the cap"*) ok "cap: health says why" ;; *) bad "cap: health says why: [$out]" ;; esac
+FAKE_SIZE=$(sz 7000000000) r2 offsite >/dev/null; check "cap: room again (lifecycle) -> uploads resume" $? 0
+check "cap: stop cleared" "$([ -e "$BACKUP_DIR/.offsite-full" ] && echo yes || echo no)" no
+# a manual `pgtool offsite` is the same function: the cap holds there too (the daemon calls it from dump)
+FAKE_SIZE=$(sz 9000000000) r2 offsite >/dev/null 2>&1; check "cap: a manual offsite above the cap fails" $? 1
+check "cap: a manual offsite above the cap copies nothing" "$(copies)" 2
+if pg_isready -q 2>/dev/null; then
+  FAKE_SIZE=$(sz 9000000000) r2 dump >/dev/null 2>&1; check "cap: the dump itself still succeeds" $? 0
+  check "cap: the new dump is there" "$(count)" 3
+else
+  echo "skip cap dump test: no database"
+fi
+
+# a count we cannot trust: no upload, a plain failure
+for case_ in "rc" "empty" "text" "sizeless"; do
+  new_r2
+  mkb "$today-000000" 10
+  case "$case_" in
+    rc) FAKE_SIZE_RC=1 FAKE_SIZE= r2 offsite >/dev/null 2>&1 ;;
+    empty) FAKE_SIZE= r2 offsite >/dev/null 2>&1 ;;
+    text) FAKE_SIZE='{"count":3,"bytes":"many","sizeless":0}' r2 offsite >/dev/null 2>&1 ;;
+    sizeless) FAKE_SIZE='{"count":3,"bytes":10,"sizeless":1}' r2 offsite >/dev/null 2>&1 ;;
+  esac
+  check "count fails ($case_): offsite fails" $? 1
+  check "count fails ($case_): nothing copied" "$(copies)" 0
+  check "count fails ($case_): failure recorded" "$([ -s "$BACKUP_DIR/.offsite-failed" ] && echo yes || echo no)" yes
+  FAKE_SIZE=$(sz 0) r2 health >/dev/null; check "count fails ($case_): health -> unhealthy" $? 1
+done
+
+# forecast: a dump grown to 6 MB x (48 x 31 + 90) = 9.47 GB > 8 GB, although the bucket is nearly empty
+new_r2
+mkb "$today-000000" 6000000
+FAKE_SIZE=$(sz 50000000) r2 offsite >/dev/null; check "forecast: uploads go on" $? 0
+out=$(r2 health); check "forecast > cap -> unhealthy" $? 1
+case "$out" in *"R2 forecast 9.47 GB > cap 8.00 GB"*) ok "forecast says why" ;; *) bad "forecast says why: [$out]" ;; esac
+FAKE_SIZE=$(sz 50000000) R2_RECENT_DAYS=7 R2_DAILY_DAYS=0 r2 offsite >/dev/null
+R2_RECENT_DAYS=7 R2_DAILY_DAYS=0 r2 health >/dev/null; check "forecast uses R2_RECENT_DAYS/R2_DAILY_DAYS (6 MB x 336 = 2 GB) -> healthy" $? 0
+rm -rf "$fake"
 
 # --- failures inside functions called as `f || …` / `if x=$(f)` are not hidden (reviewer, reply 339 P1)
 if pg_isready -q 2>/dev/null; then

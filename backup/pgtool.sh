@@ -6,9 +6,11 @@
 #   pgtool.sh dump              make one dump now (and copy it off-site)
 #   pgtool.sh list              list dumps
 #   pgtool.sh rotate            apply the retention rules now
-#   pgtool.sh offsite           copy dumps of the last 3 days that are not in the bucket yet
+#   pgtool.sh offsite           copy dumps of the last 3 days that are not in the bucket yet (and the first dump of
+#                               each day into daily/), unless the bucket would grow past R2_MAX_BYTES
 #   pgtool.sh offsite-verify    download the newest dump from the bucket and `verify` it
-#   pgtool.sh health            exit 1 when backups are stale or the off-site copy is failing (healthcheck)
+#   pgtool.sh health            exit 1 when backups are stale, the off-site copy is failing or stopped at the cap,
+#                               or the bucket nears the cap (healthcheck); always prints the bucket size
 #   pgtool.sh verify FILE       restore FILE into a scratch database, print row counts, drop it
 #   pgtool.sh restore FILE --yes
 #                               restore FILE into a new database and swap it in; the current database is
@@ -29,8 +31,17 @@ AT="${BACKUP_AT:-04:00}"
 EVERY="${BACKUP_EVERY_MIN:-0}"
 R2_BUCKET="${R2_BUCKET:-}"
 OFFSITE_TIMEOUT="${OFFSITE_TIMEOUT:-600}"
+# Size cap of the bucket (owner, reply 432: never past the free 10 GB). GB = 10^9 bytes, as Cloudflare counts.
+R2_MAX_BYTES="${R2_MAX_BYTES:-8000000000}"
+R2_WARN_BYTES="${R2_WARN_BYTES:-5000000000}"
+# How long the bucket keeps objects: these must match its lifecycle rules in Cloudflare (bar- and daily/);
+# the forecast in `health` counts with them. R2_DAILY_DAYS=0: no daily/ copy.
+R2_RECENT_DAYS="${R2_RECENT_DAYS:-31}"
+R2_DAILY_DAYS="${R2_DAILY_DAYS:-90}"
 FAILED="$DIR/.offsite-failed"
 OK="$DIR/.offsite-ok"
+FULL="$DIR/.offsite-full"
+USAGE="$DIR/.offsite-usage" # "<bytes in bucket> <forecast> <newest dump bytes> <counted at>"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }
 psql_admin() { psql -X -q -v ON_ERROR_STOP=1 -d postgres "$@"; }
@@ -68,25 +79,33 @@ name_epoch() {
   date -d "$(echo "$s" | sed 's/^\(....\)\(..\)\(..\)-\(..\)\(..\)\(..\)$/\1-\2-\3 \4:\5:\6/')" +%s 2>/dev/null || true
 }
 
+# The first dump of each day (the day in TZ, from the name), oldest first, full paths: the daily tier, both here
+# (rotate) and in the bucket (daily/). If 00:00 was missed, 00:30 is the first of its day.
+firsts_of_days() {
+  prev_day=""
+  ls -1 "$DIR"/"$DB"-*.dump 2>/dev/null | sort | while read -r f; do
+    [ -n "$(name_epoch "$f")" ] || continue # not ours
+    day=$(basename "$f" | sed "s/^$DB-\([0-9]\{8\}\)-.*/\1/")
+    [ "$day" != "$prev_day" ] && echo "$f"
+    prev_day=$day
+  done
+}
+
 rotate() {
   t=$(now)
   ls -1 "$DIR"/"$DB"-*.dump 2>/dev/null | sort > "$DIR/.rotate.list" || true
   tail -n "$KEEP_MIN" "$DIR/.rotate.list" > "$DIR/.rotate.keep" # the newest KEEP_MIN: always kept
-  # oldest first: the first dump of each day is the one the daily tier keeps
-  prev_day=""
+  firsts_of_days > "$DIR/.rotate.first"
   while read -r f; do
     e=$(name_epoch "$f")
     [ -n "$e" ] || continue # not ours: never deleted
-    day=$(basename "$f" | sed "s/^$DB-\([0-9]\{8\}\)-.*/\1/")
-    first=0
-    if [ "$day" != "$prev_day" ]; then first=1; prev_day=$day; fi
     age=$((t - e))
     grep -q -x -F "$f" "$DIR/.rotate.keep" && continue
     [ "$age" -lt $((KEEP_ALL_HOURS * 3600)) ] && continue
-    [ "$first" = 1 ] && [ "$age" -lt $((KEEP_DAYS * 86400)) ] && continue
+    grep -q -x -F "$f" "$DIR/.rotate.first" && [ "$age" -lt $((KEEP_DAYS * 86400)) ] && continue
     rm -f "$f" && log "rotated: $(basename "$f")"
   done < "$DIR/.rotate.list"
-  rm -f "$DIR/.rotate.list" "$DIR/.rotate.keep"
+  rm -f "$DIR/.rotate.list" "$DIR/.rotate.keep" "$DIR/.rotate.first"
   # only stale leftovers: a dump running in parallel (manual + scheduled) keeps its own .partial
   find "$DIR" -name '*.partial' -mmin +60 -exec rm -f {} + 2>/dev/null || true
 }
@@ -102,15 +121,81 @@ r2_env() {
   export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true # the token may only write objects, not list buckets
 }
 
+gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }
+
+# Bytes in the whole bucket (every object, whatever its name) from `rclone size --json`. Parsed strictly (the
+# image has no jq): output we do not recognise, or objects without a size, stop the upload instead of passing.
+r2_used() {
+  out=$(timeout "$OFFSITE_TIMEOUT" rclone size "r2:$R2_BUCKET" --json 2>&1) ||
+    { echo "cannot count the bucket size: $(echo "$out" | tail -n 3)"; return 1; }
+  out=$(echo "$out" | tr -d ' \t\r\n')
+  case "$out" in '{'*'}') ;; *) echo "cannot count the bucket size: unexpected output [$out]"; return 1 ;; esac
+  case "$out" in *'"sizeless":0,'* | *'"sizeless":0}') ;; *)
+    echo "cannot count the bucket size: objects without a size, or no \"sizeless\" in [$out]"; return 1 ;;
+  esac
+  b=$(echo "$out" | sed -n 's/.*[{,]"bytes":\([0-9][0-9]*\)[,}].*/\1/p')
+  is_uint "$b" && [ "${#b}" -le 15 ] || { echo "cannot count the bucket size: no byte count in [$out]"; return 1; }
+  echo "$b"
+}
+
+# Recent dumps, names relative to DIR: what `rclone copy --max-age 72h` sends (it skips what is already there).
+recent() { (cd "$DIR" && find . -maxdepth 1 -name "$DB-*.dump" -mmin -4320 | sed 's|^\./||' | sort); }
+sum_bytes() { (cd "$DIR" && while read -r n; do stat -c %s "$n"; done) | awk '{ s += $1 } END { print s + 0 }'; }
+
+# One upload: count the bucket, refuse past the cap, copy. Returns 0 ok, 1 failed, 3 stopped at the cap.
+offsite_run() {
+  for v in "$R2_MAX_BYTES" "$R2_WARN_BYTES" "$R2_RECENT_DAYS" "$R2_DAILY_DAYS"; do
+    is_uint "$v" || { echo "R2_MAX_BYTES, R2_WARN_BYTES, R2_RECENT_DAYS, R2_DAILY_DAYS must be whole numbers"; return 1; }
+  done
+  r2_env || return 1
+  used=$(r2_used) || { echo "$used"; return 1; }
+  recent > "$DIR/.offsite.recent" || return 1
+  : > "$DIR/.offsite.daily"
+  if [ "$R2_DAILY_DAYS" -gt 0 ]; then
+    firsts_of_days | sed 's|.*/||' | grep -x -F -f "$DIR/.offsite.recent" > "$DIR/.offsite.daily" || true
+  fi
+  # an upper bound: what is already in the bucket is counted again
+  new=$(($(sum_bytes < "$DIR/.offsite.recent") + $(sum_bytes < "$DIR/.offsite.daily")))
+  per_day=1
+  [ "$EVERY" -gt 0 ] && per_day=$((1440 / EVERY))
+  n=$(newest)
+  last=0
+  [ -n "$n" ] && last=$(stat -c %s "$n")
+  forecast=$((last * (per_day * R2_RECENT_DAYS + R2_DAILY_DAYS)))
+  echo "$used $forecast $last $(date '+%Y-%m-%d %H:%M:%S %Z')" > "$USAGE"
+  # Checked on every run from the bucket itself, never from a counter kept here. Two runs at once (a manual
+  # `pgtool offsite` during a scheduled one) can both pass: at most one more batch, the margin cap -> 10 GB covers it.
+  if [ $((used + new)) -gt "$R2_MAX_BYTES" ]; then
+    echo "R2 full: $(gb "$used") in the bucket + $(gb "$new") to send > cap $(gb "$R2_MAX_BYTES"); nothing sent"
+    return 3
+  fi
+  timeout "$OFFSITE_TIMEOUT" rclone copy "$DIR" "r2:$R2_BUCKET" --files-from-raw "$DIR/.offsite.recent" \
+    --max-age 72h --immutable --retries 3 --low-level-retries 5 || return 1
+  if [ -s "$DIR/.offsite.daily" ]; then
+    # from the local file, not a server-side copy: daily/ does not depend on the other object
+    timeout "$OFFSITE_TIMEOUT" rclone copy "$DIR" "r2:$R2_BUCKET/daily" --files-from-raw "$DIR/.offsite.daily" \
+      --immutable --retries 3 --low-level-retries 5 || return 1
+  fi
+  echo "R2: $(gb "$used") of cap $(gb "$R2_MAX_BYTES") before this upload, forecast $(gb "$forecast")"
+}
+
 # Copy recent dumps to the bucket. Names are unique and never rewritten (`--immutable`), so a bucket lock
-# (retention rule) does not get in the way; anything a failed run missed goes with the next one.
+# (retention rule) does not get in the way; anything a failed run missed goes with the next one. The cap is checked
+# here, not in the daemon, so a manual `pgtool offsite` cannot go past it either.
 offsite() {
-  [ -n "$R2_BUCKET" ] || { rm -f "$FAILED" "$OK"; return 0; }
-  if msg=$({ r2_env && timeout "$OFFSITE_TIMEOUT" rclone copy "$DIR" "r2:$R2_BUCKET" \
-      --include "$DB-*.dump" --max-age 72h --immutable --retries 3 --low-level-retries 5; } 2>&1); then
+  [ -n "$R2_BUCKET" ] || { rm -f "$FAILED" "$OK" "$FULL" "$USAGE"; return 0; }
+  # not `msg=$(…); rc=$?`: under set -e a failing assignment would end the script before the failure is recorded
+  if msg=$(offsite_run 2>&1); then rc=0; else rc=$?; fi
+  rm -f "$DIR/.offsite.recent" "$DIR/.offsite.daily"
+  if [ "$rc" = 0 ]; then
     date '+%Y-%m-%d %H:%M:%S %Z' > "$OK"
+    rm -f "$FAILED" "$FULL"
+    log "offsite ok: r2:$R2_BUCKET; $msg"
+  elif [ "$rc" = 3 ]; then
+    { date '+%Y-%m-%d %H:%M:%S %Z'; echo "$msg"; } > "$FULL"
     rm -f "$FAILED"
-    log "offsite ok: r2:$R2_BUCKET"
+    log "offsite STOPPED: $msg"
+    return 1
   else
     { date '+%Y-%m-%d %H:%M:%S %Z'; echo "$msg" | tail -n 5; } > "$FAILED"
     log "offsite FAILED (r2:$R2_BUCKET):"
@@ -139,6 +224,19 @@ health() {
     return 1
   }
   [ -n "$R2_BUCKET" ] || return 0
+  used="" forecast="" last="" at=""
+  [ -s "$USAGE" ] && read -r used forecast last at < "$USAGE"
+  if is_uint "$used" && is_uint "$forecast" && is_uint "$last"; then
+    echo "R2: $(gb "$used") of cap $(gb "$R2_MAX_BYTES") (warn at $(gb "$R2_WARN_BYTES")), forecast $(gb "$forecast")" \
+      "at $(awk -v b="$last" 'BEGIN { printf "%.2f MB", b / 1e6 }') per dump; counted $at"
+  else
+    echo "R2: size not counted yet"
+  fi
+  if [ -e "$FULL" ]; then
+    echo "uploads stopped at the cap since:"
+    cat "$FULL"
+    return 1
+  fi
   if [ -e "$FAILED" ]; then
     echo "offsite copy failing since:"
     cat "$FAILED"
@@ -151,6 +249,16 @@ health() {
   if [ -e "$DIR/.verify-failed" ]; then
     echo "monthly restore check from the bucket failed:"
     cat "$DIR/.verify-failed"
+    return 1
+  fi
+  # early signals: uploads still go on, but someone has to act before the cap
+  is_uint "$used" && is_uint "$forecast" || return 0 # not counted yet: the checks above already cover a failure
+  if [ "$used" -gt "$R2_WARN_BYTES" ]; then
+    echo "R2 nearly full: $(gb "$used") in the bucket, warn at $(gb "$R2_WARN_BYTES"), uploads stop at $(gb "$R2_MAX_BYTES")"
+    return 1
+  fi
+  if [ "$forecast" -gt "$R2_MAX_BYTES" ]; then
+    echo "R2 forecast $(gb "$forecast") > cap $(gb "$R2_MAX_BYTES"): dumps grew, keep fewer or raise the cap"
     return 1
   fi
 }
@@ -182,7 +290,7 @@ daemon() {
   done
   if [ "$EVERY" -gt 0 ]; then sched="every $EVERY minutes"; first=$EVERY; else sched="daily at $AT"; first=1440; fi
   off="no off-site copy"
-  [ -n "$R2_BUCKET" ] && off="off-site copy to r2:$R2_BUCKET"
+  [ -n "$R2_BUCKET" ] && off="off-site copy to r2:$R2_BUCKET (cap $(gb "$R2_MAX_BYTES"))"
   log "backup daemon: $sched ($(date +%Z)); keep all for $KEEP_ALL_HOURS h, one a day for $KEEP_DAYS days," \
     "at least $KEEP_MIN dumps; $off; into $DIR"
   until pg_isready -q; do sleep 2; done
