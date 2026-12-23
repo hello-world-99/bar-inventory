@@ -195,6 +195,7 @@ offsite() {
   [ -n "$R2_BUCKET" ] || { rm -f "$FAILED" "$OK" "$FULL" "$USAGE"; return 0; }
   # not `msg=$(…); rc=$?`: under set -e a failing assignment would end the script before the failure is recorded
   if msg=$(offsite_run 2>&1); then rc=0; else rc=$?; fi
+  msg=$(printf '%s\n' "$msg" | grep -v 'NOTICE: Config file' || true) # rclone v1.76 says this on every call
   rm -f "$DIR/.offsite.recent" "$DIR/.offsite.daily"
   if [ "$rc" = 0 ]; then
     date '+%Y-%m-%d %H:%M:%S %Z' > "$OK"
@@ -218,7 +219,8 @@ offsite() {
 offsite_verify() {
   [ -n "$R2_BUCKET" ] || { echo "R2_BUCKET is not set" >&2; return 2; }
   r2_env || return 1
-  list=$(rclone lsf "r2:$R2_BUCKET" --include "$DB-*.dump" --max-age 72h) || { log "offsite-verify FAILED: cannot list"; return 1; }
+  # --files-only: without it lsf also lists the folder "daily/", which sorts after "bar-…" and was taken as the dump
+  list=$(rclone lsf "r2:$R2_BUCKET" --files-only --include "$DB-*.dump" --max-age 72h) || { log "offsite-verify FAILED: cannot list"; return 1; }
   name=$(echo "$list" | sort | tail -n 1)
   [ -n "$name" ] || { log "offsite-verify FAILED: no dump of the last 3 days in r2:$R2_BUCKET"; return 1; }
   tmpd=$(mktemp -d) || return 1

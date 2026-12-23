@@ -121,11 +121,17 @@ for a in "$@"; do [ "$prev" = --files-from-raw ] && sed 's/^/  sent /' "$a" >> "
 # like the real rclone (v1.76, seen on the VPS 2026-12-23): --files-from-raw next to any other filter is refused
 case " $* " in *" --files-from-raw "*) case " $* " in *" --max-age "*|*" --min-age "*|*" --include "*|*" --exclude "*|*" --filter "*)
   echo 'CRITICAL: Failed to initialise global options: failed to reload "filter" options: the usage of --files-from-raw overrides all other filters' >&2; exit 1 ;; esac ;; esac
+# like rclone v1.76 in the image (reviewer, reply 438): this notice on stderr on every call
+echo '2026/12/20 08:46:44 NOTICE: Config file "/root/.config/rclone/rclone.conf" not found - using defaults' >&2
 case "$1" in
-  # like rclone v1.76 in the image (reviewer, reply 438): a notice on stderr, then the JSON with "fs" on stdout
-  size) echo '2026/12/20 08:46:44 NOTICE: Config file "/root/.config/rclone/rclone.conf" not found - using defaults' >&2
+  # size: the JSON with "fs" on stdout
+  size)
     [ -n "${FAKE_SIZE_RC:-}" ] && { printf 'Failed to size: "https://%s.r2.cloudflarestorage.com"\tdenied\n' "$R2_ACCOUNT_ID" >&2; exit "$FAKE_SIZE_RC"; }
     printf '%s\n' "$FAKE_SIZE" ;;
+  # lsf without -R lists folders too ("daily/") unless --files-only (seen on the VPS 2026-12-23)
+  lsf) case " $* " in *" --files-only "*) ;; *) echo "daily/" ;; esac
+    for f in ${FAKE_LSF:-}; do echo "$f"; done ;;
+  copyto) mkdir -p "$(dirname "$3")" && echo "not a dump" > "$3" ;;
 esac
 exit 0
 STUB
@@ -243,6 +249,19 @@ head -c 2000 /dev/zero | tr '\0' x > "$BACKUP_DIR/.offsite-failed"
 BACKUP_STATUS_DIR=$st r2 health >/dev/null
 check "status: problem.txt is at most 500 bytes" "$(wc -c < "$st/problem.txt" | tr -d ' ')" 500
 rm -rf "$st"
+
+# offsite-verify takes the newest dump, not the folder daily/ (first run on the VPS, 2026-12-23)
+new_r2
+out=$(FAKE_LSF="bar-20261223-150000.dump bar-20261223-153000.dump" r2 offsite-verify 2>&1)
+case "$out" in *"downloaded bar-20261223-153000.dump"*) ok "offsite-verify downloads the newest dump" ;;
+  *) bad "offsite-verify picks the newest dump: [$out]" ;; esac
+grep -q '^lsf .*--files-only' "$BACKUP_DIR/../rclone-$$.log"; check "offsite-verify lists files only" $? 0
+# rclone's config notice stays out of the log line
+new_r2
+mkb "$today-000000" 10
+out=$(FAKE_SIZE=$(sz 0) r2 offsite 2>&1)
+case "$out" in *"offsite ok"*NOTICE*|*NOTICE*"offsite ok"*) bad "offsite ok line without the rclone notice: [$out]" ;;
+  *"offsite ok"*) ok "offsite ok line without the rclone notice" ;; *) bad "offsite ok: [$out]" ;; esac
 
 rm -rf "$fake"
 
