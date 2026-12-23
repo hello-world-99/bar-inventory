@@ -118,6 +118,9 @@ cat > "$fake/rclone" <<'STUB'
 echo "$*" >> "$FAKE_LOG"
 prev=""
 for a in "$@"; do [ "$prev" = --files-from-raw ] && sed 's/^/  sent /' "$a" >> "$FAKE_LOG"; prev=$a; done
+# like the real rclone (v1.76, seen on the VPS 2026-12-23): --files-from-raw next to any other filter is refused
+case " $* " in *" --files-from-raw "*) case " $* " in *" --max-age "*|*" --min-age "*|*" --include "*|*" --exclude "*|*" --filter "*)
+  echo 'CRITICAL: Failed to initialise global options: failed to reload "filter" options: the usage of --files-from-raw overrides all other filters' >&2; exit 1 ;; esac ;; esac
 case "$1" in
   # like rclone v1.76 in the image (reviewer, reply 438): a notice on stderr, then the JSON with "fs" on stdout
   size) echo '2026/12/20 08:46:44 NOTICE: Config file "/root/.config/rclone/rclone.conf" not found - using defaults' >&2

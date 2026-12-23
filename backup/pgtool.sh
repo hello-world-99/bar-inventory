@@ -146,7 +146,8 @@ r2_used() {
   echo "$b"
 }
 
-# Recent dumps, names relative to DIR: what `rclone copy --max-age 72h` sends (it skips what is already there).
+# Recent dumps (last 72 h), names relative to DIR: the list `rclone copy` sends (it skips what is already there).
+# The age filter is here, not `--max-age`: rclone refuses any other filter next to --files-from-raw.
 recent() { (cd "$DIR" && find . -maxdepth 1 -name "$DB-*.dump" -mmin -4320 | sed 's|^\./||' | sort); }
 sum_bytes() { (cd "$DIR" && while read -r n; do stat -c %s "$n"; done) | awk '{ s += $1 } END { print s + 0 }'; }
 
@@ -178,7 +179,7 @@ offsite_run() {
     return 3
   fi
   timeout "$OFFSITE_TIMEOUT" rclone copy "$DIR" "r2:$R2_BUCKET" --files-from-raw "$DIR/.offsite.recent" \
-    --max-age 72h --immutable --retries 3 --low-level-retries 5 || return 1
+    --immutable --retries 3 --low-level-retries 5 || return 1
   if [ -s "$DIR/.offsite.daily" ]; then
     # from the local file, not a server-side copy: daily/ does not depend on the other object
     timeout "$OFFSITE_TIMEOUT" rclone copy "$DIR" "r2:$R2_BUCKET/daily" --files-from-raw "$DIR/.offsite.daily" \
