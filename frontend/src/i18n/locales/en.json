@@ -17,6 +17,7 @@
     "operations": "Operations",
     "catalog": "Catalog",
     "admin": "Administration",
+    "staff": "Staff",
     "stocktake": "Inventory",
     "countReports": "Count reports",
     "sales": "POS reports (Excel)",

@@ -59,10 +59,16 @@ const sections: { key: string; items: NavItem[] }[] = [
     key: "operations",
     items: [
       { to: "/shopping", key: "shopping", icon: ShoppingCart, perm: "shopping_fill" }, // daily shopping checklist (reply 355)
-      { to: "/hours", key: "hours", icon: Clock, perm: ["hours_own", "hours_team"] }, // work hours (owner, replies 501, 507)
       { to: "/deliveries", key: "receipts", icon: PackagePlus },
       { to: "/transfers", key: "transfers", icon: ArrowLeftRight },
       { to: "/journal", key: "journal", icon: BookOpen },
+    ],
+  },
+  {
+    // work hours in a group of their own (owner, reply 519: "перемести часы в отдельный раздел"; 501: "раздел у персонала")
+    key: "staff",
+    items: [
+      { to: "/hours", key: "hours", icon: Clock, perm: ["hours_own", "hours_team"] }, // work hours (owner, replies 501, 507)
     ],
   },
   {
