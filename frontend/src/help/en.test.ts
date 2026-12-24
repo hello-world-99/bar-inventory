@@ -47,6 +47,7 @@ describe("help guide", () => {
   it("shows staff only what staff can do", () => {
     const s = ids(STAFF);
     expect(s).toEqual(expect.arrayContaining(["start/sign-in", "counting/count", "counting/complete", "shopping/check", "hours/my-hours", "hours/my-hours-staff", "movements/backdate-staff", "pos/no-norm-staff", "problems/error"]));
+    expect(s).not.toContain("problems/error-admin");
     for (const hidden of ["admin", "admin/users", "admin/settings", "hours/team", "catalog/products", "catalog/sites", "counting/write-off", "shopping/items", "movements/backdate"]) {
       expect(s).not.toContain(hidden);
     }
@@ -65,6 +66,9 @@ describe("help guide", () => {
     expect(a).toEqual(expect.arrayContaining(["admin/users", "admin/settings", "catalog/sites", "hours/team"]));
     expect(a).not.toContain("hours/my-hours");
     expect(a).not.toContain("hours/my-hours-staff");
+    expect(a).toContain("problems/error-admin");
+    expect(a).not.toContain("problems/error"); // "tell your manager; a manager tells the admin" is not for the admin
+    expect(a).not.toContain("problems/no-access");
   });
 
   it("has webp pictures only, each named by the guide (sizes: shots.mjs refuses one over 100 KB)", () => {

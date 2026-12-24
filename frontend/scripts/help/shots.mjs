@@ -17,7 +17,10 @@ const PHONE = { width: 390, height: 780 };
 
 // name, who signs in, window, address (or a function that finds it), what to do before the picture
 const SHOTS = [
-  ["menu", "alex", PHONE, "/", async (p) => p.getByRole("button", { name: "Open menu" }).click()],
+  ["menu", "alex", PHONE, "/", async (p) => {
+    await p.getByRole("button", { name: "Open menu" }).click();
+    await p.locator("nav").last().evaluate((n) => (n.scrollTop = n.scrollHeight)); // down to Work hours and Help
+  }],
   ["dashboard", "sam", PC, "/"],
   ["stock", "sam", PC, "/stock/1"],
   ["pos", "alex", PC, "/sales"],
@@ -41,7 +44,8 @@ async function apiGet(who, path) {
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
 try {
-  for (const [name, who, viewport, path, before] of SHOTS) {
+  const only = process.env.HELP_ONLY?.split(","); // e.g. HELP_ONLY=menu,team retakes just these
+  for (const [name, who, viewport, path, before] of SHOTS.filter(([n]) => !only || only.includes(n))) {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: "en-US", timezoneId: "Asia/Seoul" });
     const page = await ctx.newPage();
     await page.goto(BASE + "/login");

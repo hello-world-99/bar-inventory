@@ -216,7 +216,7 @@ export function helpSections(t: TFunction): HelpSection[] {
           id: "to-buy",
           title: "Buying",
           text: [
-            `${q(t("shopping.tabs.list"))} shows what is marked V, from every site; tick what you have bought. ${t("shopping.earlierTitle")} are listed too.`,
+            `${q(t("shopping.tabs.list"))} shows what is marked V, from every site; tick what you have bought. ${q(t("shopping.earlierTitle"))} is listed too.`,
             `${q(t("shopping.tabs.week"))} shows the week: who marked what, and what was bought.`,
           ],
         },
@@ -298,7 +298,7 @@ export function helpSections(t: TFunction): HelpSection[] {
           title: "Entering your shift",
           perm: ["hours_own"],
           steps: [
-            `Open ${q(t("nav.hours"))}, ${q(t("hours.mine"))}, and press ${q(t("hours.addShift"))}.`,
+            `Open ${q(t("nav.hours"))} (a manager: the ${q(t("hours.mine"))} tab) and press ${q(t("hours.addShift"))} on today's row.`,
             "Choose the site, the start and the end. An end before the start is the next morning: 18:00–02:00 is 8 hours.",
             "Save. Several shifts a day are fine; two that overlap are not.",
           ],
@@ -386,7 +386,7 @@ export function helpSections(t: TFunction): HelpSection[] {
             `${q(t("settings.businessDayStart"))}: set it once. Changing it later moves past POS days, the shopping list's morning and what counts as today: ask before changing it.`,
             `${q(t("settings.blindCount"))}: has no effect at the moment.`,
             `${q(t("settings.usageDiffPct"))}: when a line of the kitchen's evening count turns red.`,
-            `${q(t("settings.backups.title"))}: OK means the backups run; Problem means they need a look.`,
+            `${q(t("settings.backups.title"))}: OK means the backups run; Problem means they need a look. ${q(t("settings.backups.unavailable").split(":")[0])} means the backup service is not running: tell whoever runs the server.`,
           ],
           img: "settings",
         },
@@ -400,11 +400,21 @@ export function helpSections(t: TFunction): HelpSection[] {
         {
           id: "error",
           title: "“Something went wrong”",
+          without: ["manage_users"],
           text: ["Reload the page. If it comes back, write down what you pressed and when, and tell your manager; a manager tells the admin."],
+        },
+        {
+          id: "error-admin",
+          title: "“Something went wrong”",
+          perm: ["manage_users"],
+          text: [
+            `Reload the page. If it comes back, check ${q(t("nav.settings"))} → ${q(t("settings.backups.title"))} and tell whoever runs the server what was pressed and when.`,
+          ],
         },
         {
           id: "no-access",
           title: "A page or a button is missing",
+          without: ["manage_users"],
           text: ["Your role does not include it. Ask your manager; a manager asks the admin."],
         },
       ],

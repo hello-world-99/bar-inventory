@@ -20,4 +20,4 @@ their own**, filled with made-up data: never from the bar's database or its copy
 4. Look at every picture before committing: made-up names only, no e-mail, IP or server address. `npm test` checks that
    `img/` holds only webp files and exactly the pictures the guide names.
 
-A screen changed? Recreate the install (1, 2) and run step 3 again; to retake one picture, keep only its line in `SHOTS`.
+A screen changed? Recreate the install (1, 2) and run step 3 again; to retake some pictures only, add `-e HELP_ONLY=menu,team`.
