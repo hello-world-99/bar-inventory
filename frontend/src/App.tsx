@@ -5,6 +5,7 @@ import { useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import type { Permission } from "./lib/types";
 import { DashboardPage } from "./pages/DashboardPage";
+import { HelpPage } from "./pages/HelpPage";
 import { DocumentsPage } from "./pages/documents/DocumentsPage";
 import { CountReportPage, CountReportsPage } from "./pages/inventory/CountReports";
 import { InventoryCountPage } from "./pages/inventory/InventoryCountPage";
@@ -105,6 +106,7 @@ export function App() {
             </RequirePerm>
           }
         />
+        <Route path="help" element={<HelpPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

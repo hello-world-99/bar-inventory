@@ -18,6 +18,7 @@ import {
   X,
   type LucideIcon,
   Clock,
+  CircleHelp,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,7 +40,7 @@ interface NavItem {
   perm?: Permission | Permission[]; // any of them
 }
 
-const sections: { key: string; items: NavItem[] }[] = [
+const sections: { key: string; items: NavItem[]; bare?: boolean }[] = [
   {
     key: "",
     items: [
@@ -86,6 +87,12 @@ const sections: { key: string; items: NavItem[] }[] = [
       { to: "/settings", key: "settings", icon: Settings, perm: "manage_settings" },
     ],
   },
+  {
+    // the guide of one's own role (owner, replies 528, 532); last, for everyone
+    key: "help",
+    bare: true, // no heading of its own
+    items: [{ to: "/help", key: "help", icon: CircleHelp }],
+  },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -111,7 +118,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           if (!items.length) return null;
           return (
             <div key={s.key || "main"}>
-              {s.key && <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">{t(`nav.${s.key}`)}</div>}
+              {s.key && !s.bare && <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">{t(`nav.${s.key}`)}</div>}
               {items.map((i) => (
                 <NavLink
                   key={i.to}

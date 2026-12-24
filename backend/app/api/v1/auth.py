@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, require
 from app.core.config import get_settings
-from app.core.permissions import ROLE_PERMISSIONS
+from app.core.permissions import ROLE_PERMISSIONS, Perm
 from app.core.ratelimit import SlidingWindowLimiter
 from app.core.security import create_token, decode_token, hash_password, needs_rehash, verify_password
 from app.models import User
@@ -107,6 +107,13 @@ def logout_all(user: CurrentUser, response: Response, db: DbSession) -> None:
 @router.get("/me", response_model=UserOut)
 def me(user: CurrentUser) -> UserOut:
     return user_out(user)
+
+
+@router.get("/roles", dependencies=[Depends(require(Perm.manage_users))])
+def roles() -> dict[str, list[str]]:
+    """Every role's permissions, straight from ROLE_PERMISSIONS: the admin's Help page shows the guide of another
+    role with them ("Guide for: Staff / Manager / Admin", owner, reply 532). Admin only, by manage_users (reviewer, 533)."""
+    return {role.value: sorted(p.value for p in perms) for role, perms in ROLE_PERMISSIONS.items()}
 
 
 @router.post("/change-password", response_model=TokenOut)

@@ -149,3 +149,17 @@ def test_change_password_guesses_are_rate_limited(client, admin_h):
     bad = {"current_password": "wrong-password", "new_password": "another-pass-1"}
     codes = [client.post("/api/v1/auth/change-password", json=bad, headers=admin_h).status_code for _ in range(11)]
     assert codes == [400] * 10 + [429]
+
+
+def test_roles_matrix_admin_only(client, admin_h, manager_h, staff_h):
+    """The admin's Help page switches to another role's guide with these (owner, reply 532; reviewer, 533)."""
+    from app.core.permissions import ROLE_PERMISSIONS
+
+    r = client.get("/api/v1/auth/roles", headers=admin_h)
+    assert r.status_code == 200
+    assert r.json() == {role.value: sorted(p.value for p in perms) for role, perms in ROLE_PERMISSIONS.items()}
+    assert set(r.json()) == {"admin", "manager", "staff"}
+    assert "hours_own" not in r.json()["admin"] and "manage_users" not in r.json()["manager"]
+    assert client.get("/api/v1/auth/roles", headers=manager_h).status_code == 403
+    assert client.get("/api/v1/auth/roles", headers=staff_h).status_code == 403
+    assert client.get("/api/v1/auth/roles").status_code == 401
