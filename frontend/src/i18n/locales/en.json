@@ -722,6 +722,9 @@
     "show": "Show",
     "site": "Site",
     "noSite": "There is no active site.",
+    "allSites": "All",
+    "allCount": "{{sites}} — {{n}} items",
+    "siteFailed": "{{site}} did not load, its items are not in this list: {{error}}",
     "emptySite": "This site has no items on its shopping list yet."
   },
   "crash": {

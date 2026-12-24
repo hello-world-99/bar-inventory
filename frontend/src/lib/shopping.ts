@@ -130,6 +130,108 @@ export function saveMarkOptions(
   };
 }
 
+// ------------------------------------------------- To buy for every site at once (owner, replies 463, 473)
+/** One site's To buy as loaded, or why it did not load. */
+export interface SiteList {
+  site: { id: number; name: string };
+  list: ShopList | null;
+  error: unknown;
+}
+
+/** One mark of a merged row: its site, the site's own item and the mark with its own day. */
+export interface SiteMark {
+  site: { id: number; name: string };
+  item: ShopItem;
+  mark: ShopMark;
+}
+
+/** Items of several sites that are the same thing: matched on the current name (reviewer, reply 468). */
+export interface MergedRow {
+  key: string;
+  name: string;
+  marks: SiteMark[];
+}
+
+/** Case and spaces do not make another item: " Black  pepper " is "black pepper". */
+export function nameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Rows of several sites merged by item name, in the order of the first site's list; an item the first site does not
+ * have follows, in the order of its own site. Inactive sites are not passed in, so their marks are not shown here.
+ */
+export function mergeRows(parts: { site: { id: number; name: string }; rows: ShopRow[] }[]): MergedRow[] {
+  const out: MergedRow[] = [];
+  const byKey = new Map<string, MergedRow>();
+  for (const { site, rows } of parts) {
+    for (const r of rows) {
+      if (!r.mark) continue;
+      const key = nameKey(r.item.name);
+      let row = byKey.get(key);
+      if (!row) {
+        row = { key, name: r.item.name, marks: [] };
+        byKey.set(key, row);
+        out.push(row);
+      }
+      row.marks.push({ site, item: r.item, mark: r.mark });
+    }
+  }
+  return out;
+}
+
+/** The row's tick: none, some ("half") or all of its marks bought. */
+export function boughtState(row: MergedRow): "none" | "some" | "all" {
+  const n = row.marks.filter((m) => m.mark.bought_at !== null).length;
+  return n === 0 ? "none" : n === row.marks.length ? "all" : "some";
+}
+
+/** Tapping the row's tick: "all" takes it off every mark; "none" or "some" buys the marks not bought yet (reply 468). */
+export function rowTick(row: MergedRow): { bought: boolean; marks: SiteMark[] } {
+  const all = boughtState(row) === "all";
+  return { bought: !all, marks: row.marks.filter((m) => (m.mark.bought_at !== null) === all) };
+}
+
+/** The variants and the "left" of a merged row when every site has the same ones, else null (then each site shows its own). */
+export function sameDetail(row: MergedRow): { variants: string[]; left: string | null } | null {
+  const [first, ...rest] = row.marks;
+  if (!first) return null;
+  const same = rest.every((m) => m.mark.variants.join("/") === first.mark.variants.join("/") && m.mark.left_qty === first.mark.left_qty);
+  return same ? { variants: first.mark.variants, left: first.mark.left_qty } : null;
+}
+
+/** A site's To buy with one mark replaced (the server's answer to a tick), on the day it belongs to. */
+export function withListMark(list: ShopList, itemId: number, mark: ShopMark): ShopList {
+  const swap = (rows: ShopRow[]) =>
+    rows.map((r) => (r.item.id === itemId && r.mark?.business_date === mark.business_date ? { ...r, mark } : r));
+  return { ...list, rows: swap(list.rows), earlier: swap(list.earlier) };
+}
+
+/** The query key of one site's To buy. */
+export const listKey = (siteId: number, day: string | null) => ["shopping", siteId, "list", day ?? "today"];
+
+/**
+ * Ticks "bought" on or off for several marks, each on its own day and item (reviewer, reply 468). Every answer goes
+ * into its site's cached list at once, as in reply 462, so a quick second tap starts from it. A failed one does not
+ * stop the others: their errors come back, named by site. The lists are loaded again afterwards.
+ */
+export async function tickBought(
+  qc: QueryClient,
+  day: string | null,
+  marks: SiteMark[],
+  bought: boolean,
+  call: <T>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>,
+): Promise<{ site: string; error: unknown }[]> {
+  const results = await Promise.allSettled(
+    marks.map(async (m) => {
+      const saved = await call<ShopMark>(`/shopping/days/${m.mark.business_date}/items/${m.item.id}/bought`, { method: "PUT", body: { bought } });
+      qc.setQueryData<ShopList>(listKey(m.site.id, day), (list) => list && withListMark(list, m.item.id, saved));
+    }),
+  );
+  void qc.invalidateQueries({ queryKey: ["shopping"] });
+  return results.flatMap((r, i) => (r.status === "rejected" ? [{ site: marks[i].site.name, error: r.reason }] : []));
+}
+
 /** A name cut after each slash, where a narrow row may break it: "Coke/Sprite" -> ["Coke/", "Sprite"]. */
 export function nameParts(name: string): string[] {
   return name.split(/(?<=\/)/);

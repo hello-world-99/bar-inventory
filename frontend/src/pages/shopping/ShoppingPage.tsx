@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, StickyNote } from "lucide-react";
-import { Fragment, useState, type ButtonHTMLAttributes, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
@@ -11,15 +11,24 @@ import { errorMessage } from "@/lib/errors";
 import { useDateTime } from "@/lib/format";
 import {
   addDays,
+  boughtState,
   cellText,
   chosenVariants,
+  listKey,
   markBody,
+  mergeRows,
   mondayOf,
   nameParts,
   plainQty,
+  rowTick,
+  sameDetail,
   saveMarkOptions,
+  tickBought,
   toggleVariant,
   type MarkBody,
+  type MergedRow,
+  type SiteList,
+  type SiteMark,
   type ShopDay,
   type ShopItem,
   type ShopList,
@@ -48,6 +57,9 @@ export function ShoppingPage() {
   const day = params.get("day");
   const sites = useSites().data; // active sites only (GET /sites): the default is the first active one (reply 360, M3)
   const siteId = sites?.find((x) => String(x.id) === params.get("site"))?.id ?? sites?.[0]?.id ?? null;
+  // To buy opens on every site at once, "All"; one site is a choice of its own, kept apart from the other tabs' (owner, reply 473)
+  const buyAt = sites?.find((x) => String(x.id) === params.get("buy"))?.id ?? null;
+  const allSites = tab === "list" && buyAt === null && !!sites && sites.length > 1;
   const set = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
     if (value === null) next.delete(key);
@@ -59,7 +71,15 @@ export function ShoppingPage() {
     <>
       <PageHeader title={t("shopping.title")} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        {sites && sites.length > 1 && siteId !== null && (
+        {sites && sites.length > 1 && tab === "list" && (
+          <Segmented
+            label={t("shopping.site")}
+            value={buyAt === null ? "all" : String(buyAt)}
+            options={[{ value: "all", label: t("shopping.allSites") }, ...sites.map((x) => ({ value: String(x.id), label: x.name }))]}
+            onChange={(v) => set("buy", v === "all" ? null : v)}
+          />
+        )}
+        {sites && sites.length > 1 && siteId !== null && tab !== "list" && (
           <Segmented
             label={t("shopping.site")}
             value={String(siteId)}
@@ -84,7 +104,12 @@ export function ShoppingPage() {
       ) : (
         <>
           {tab === "check" && <Checklist key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} onCatalog={editor ? () => set("tab", "catalog") : null} />}
-          {tab === "list" && <ShoppingList key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} />}
+          {tab === "list" &&
+            (allSites ? (
+              <AllSitesList sites={sites!} day={day} onDay={(d) => set("day", d)} />
+            ) : (
+              <ShoppingList key={buyAt ?? siteId} site={buyAt ?? siteId} day={day} onDay={(d) => set("day", d)} />
+            ))}
           {tab === "week" && <WeekGrid key={siteId} site={siteId} day={day} onDay={(d) => set("day", d)} />}
           {tab === "catalog" && <Catalog key={siteId} site={siteId} />}
         </>
@@ -306,7 +331,7 @@ function ShoppingList({ site, day, onDay }: { site: number; day: string | null; 
   const { t } = useTranslation();
   const fmt = useDateTime();
   const q = useQuery({
-    queryKey: ["shopping", site, "list", day ?? "today"],
+    queryKey: listKey(site, day),
     queryFn: () => api<ShopList>(`/shopping/list?site_id=${site}${day ? `&day=${day}` : ""}`),
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
@@ -361,6 +386,154 @@ function BoughtRow({ item, mark, dated }: { item: ShopItem; mark: ShopMark; date
         </span>
       </label>
       {toggle.error && <div className="text-sm text-red-700">{errorMessage(toggle.error, t)}</div>}
+    </li>
+  );
+}
+
+// ------------------------------------------------- To buy for every site at once
+/**
+ * Every active site's To buy in one list (owner, replies 463, 473; reviewer, reply 468): the same item of several
+ * sites is one row, with a label per site that ordered it. The row's tick buys it everywhere (a half tick buys the
+ * rest); each label has its own tick for that site only. A site whose list did not load is said so above the list.
+ */
+function AllSitesList({ sites, day, onDay }: { sites: { id: number; name: string }[]; day: string | null; onDay: (d: string | null) => void }) {
+  const { t } = useTranslation();
+  const fmt = useDateTime();
+  const qs = useQueries({
+    queries: sites.map((s) => ({
+      queryKey: listKey(s.id, day),
+      queryFn: () => api<ShopList>(`/shopping/list?site_id=${s.id}${day ? `&day=${day}` : ""}`),
+    })),
+  });
+  const parts: SiteList[] = sites.map((s, i) => ({ site: { id: s.id, name: s.name }, list: qs[i].data ?? null, error: qs[i].error }));
+  const loaded = parts.filter((p) => p.list);
+  const failed = parts.filter((p) => p.error && !p.list);
+  if (!loaded.length) return failed.length ? <Alert>{failed.map((p) => `${p.site.name}: ${errorMessage(p.error, t)}`).join(" · ")}</Alert> : <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
+  const first = loaded[0].list!;
+  const now = mergeRows(loaded.map((p) => ({ site: p.site, rows: p.list!.rows })));
+  const earlier = mergeRows(loaded.map((p) => ({ site: p.site, rows: p.list!.earlier })));
+  const counts = loaded.map((p) => `${p.site.name} ${p.list!.rows.length}`).join(" · ");
+  return (
+    <>
+      <DayNav
+        day={first.business_date}
+        today={first.today}
+        onDay={onDay}
+        label=""
+        extra={<span className="text-sm text-zinc-600">{t("shopping.allCount", { sites: counts, n: now.length })}</span>}
+      />
+      {/* a site that did not load is never shown as nothing to buy (reviewer, reply 468) */}
+      {failed.length > 0 && (
+        <div className="mb-3">
+          <Alert>{failed.map((p) => t("shopping.siteFailed", { site: p.site.name, error: errorMessage(p.error, t) })).join(" · ")}</Alert>
+        </div>
+      )}
+      {now.length === 0 ? <p className="mb-4 text-sm text-zinc-600">{t("shopping.nothingToBuy")}</p> : <MergedRows rows={now} day={day} />}
+      {earlier.length > 0 && (
+        <>
+          <h2 className="mb-1 mt-6 font-semibold">{t("shopping.earlierTitle")}</h2>
+          <p className="mb-2 text-sm text-zinc-600">{t("shopping.earlierHint")}</p>
+          <MergedRows rows={earlier} day={day} dated={(iso) => fmt(`${iso}T12:00:00Z`, { weekday: "short", day: "numeric" })} />
+        </>
+      )}
+    </>
+  );
+}
+
+function MergedRows({ rows, day, dated }: { rows: MergedRow[]; day: string | null; dated?: (iso: string) => string }) {
+  return (
+    <Card className="p-3">
+      <ul>
+        {rows.map((r) => (
+          <MergedLine key={r.key} row={r} day={day} dated={dated} />
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** A tick that can show "half": some of the row's sites bought, the others not. */
+function Tick({ state, ...props }: { state: "none" | "some" | "all" } & InputHTMLAttributes<HTMLInputElement>) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = state === "some";
+  }, [state]);
+  return <input ref={ref} type="checkbox" checked={state === "all"} {...props} />;
+}
+
+function MergedLine({ row, day, dated }: { row: MergedRow; day: string | null; dated?: (iso: string) => string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<{ site: string; error: unknown }[]>([]);
+  const state = boughtState(row);
+  const same = sameDetail(row);
+  const tick = async (marks: SiteMark[], bought: boolean) => {
+    setBusy(true);
+    setErrors(await tickBought(qc, day, marks, bought, api));
+    setBusy(false);
+  };
+  const detail = (variants: string[], left: string | null) =>
+    [variants.join(", "), left !== null ? t("shopping.leftN", { n: plainQty(left) }) : ""].filter(Boolean).join(" · ");
+  return (
+    <li className="py-1.5">
+      <div className="flex items-start gap-3">
+        <Tick
+          state={state}
+          className="mt-0.5 h-5 w-5 shrink-0"
+          aria-label={row.name}
+          disabled={busy}
+          onChange={() => {
+            const next = rowTick(row);
+            void tick(next.marks, next.bought);
+          }}
+        />
+        <div className={cn("min-w-0 flex-1", state === "all" && "text-zinc-400 line-through")}>
+          <span className="font-medium">{row.name}</span>
+          {same && detail(same.variants, same.left) && <span> — {detail(same.variants, same.left)}</span>}
+          {/* the sites that ordered it, each with its own tick (owner, reply 473) */}
+          <span className="ml-1 inline-flex flex-wrap gap-1 align-middle no-underline">
+            {row.marks.map((m) => {
+              const done = m.mark.bought_at !== null;
+              const own = same ? "" : detail(m.mark.variants, m.mark.left_qty);
+              return (
+                <label
+                  key={`${m.site.id}:${m.mark.business_date}`}
+                  title={done ? t("shopping.boughtBy", { who: m.mark.bought_by }) : undefined}
+                  className={cn(
+                    "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs lg:min-h-7 lg:px-2", // the whole label is the tap target: 32 px on a phone
+                    done ? "border-green-200 bg-green-50 text-green-800 line-through" : "border-zinc-300 bg-zinc-50 text-zinc-700",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5"
+                    checked={done}
+                    disabled={busy}
+                    aria-label={`${row.name} — ${m.site.name}`}
+                    onChange={(e) => void tick([m], e.target.checked)}
+                  />
+                  {m.site.name}
+                  {own && `: ${own}`}
+                  {dated && ` · ${dated(m.mark.business_date)}`}
+                </label>
+              );
+            })}
+          </span>
+          {row.marks
+            .filter((m) => m.mark.note)
+            .map((m) => (
+              <span key={`n${m.site.id}`} className="block text-sm text-amber-800 no-underline">
+                {m.site.name}: {m.mark.note}
+              </span>
+            ))}
+        </div>
+      </div>
+      {errors.map((e) => (
+        <div key={e.site} className="text-sm text-red-700">
+          {e.site}: {errorMessage(e.error, t)}
+        </div>
+      ))}
     </li>
   );
 }
