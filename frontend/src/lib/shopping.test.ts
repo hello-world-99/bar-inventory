@@ -19,6 +19,7 @@ import {
   plainQty,
   saveMarkOptions,
   toggleVariant,
+  weekStart,
   withMark,
   type MarkBody,
   type ShopDay,
@@ -47,6 +48,14 @@ describe("shopping helpers", () => {
     expect(mondayOf("2026-12-16")).toBe("2026-12-14"); // Wednesday
     expect(mondayOf("2026-12-14")).toBe("2026-12-14"); // Monday
     expect(mondayOf("2026-12-20")).toBe("2026-12-14"); // Sunday belongs to the week before it
+  });
+
+  // Owner, agent-room reply 481: History opened before today had loaded fell over ("Invalid time value").
+  it("history week: no Monday until a day is known, instead of the Monday of nothing", () => {
+    expect(() => mondayOf("")).toThrow(); // what History used to ask for
+    expect(weekStart(null, undefined)).toBeNull();
+    expect(weekStart(null, "2026-12-24")).toBe("2026-12-21");
+    expect(weekStart("2026-12-16", "2026-12-24")).toBe("2026-12-14");
   });
 
   it("variants: toggled in the item's order", () => {

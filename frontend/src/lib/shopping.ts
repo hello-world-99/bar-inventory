@@ -73,6 +73,16 @@ export function mondayOf(iso: string): string {
   return addDays(iso, -((wd + 6) % 7));
 }
 
+/**
+ * The Monday of the week History shows: of the chosen day, else of today; null while neither is known. Today comes
+ * from a request of its own, and History opened before it came back (straight from To buy, All, or on another site)
+ * took the Monday of "" and the page fell over with "Invalid time value" (owner, agent-room reply 481).
+ */
+export function weekStart(day: string | null, today: string | undefined): string | null {
+  const base = day ?? today;
+  return base ? mondayOf(base) : null;
+}
+
 /** The body that keeps a mark as it is except for `change`. */
 export function markBody(mark: ShopMark | null, change: Partial<MarkBody>): MarkBody {
   return {

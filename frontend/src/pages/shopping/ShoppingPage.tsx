@@ -25,6 +25,7 @@ import {
   saveMarkOptions,
   tickBought,
   toggleVariant,
+  weekStart,
   type MarkBody,
   type MergedRow,
   type SiteList,
@@ -552,11 +553,11 @@ function WeekGrid({ site, day, onDay }: { site: number; day: string | null; onDa
   const { t } = useTranslation();
   const fmt = useDateTime();
   const today = useQuery({ queryKey: ["shopping", site, "day", "today"], queryFn: () => api<ShopDay>(`/shopping/today?site_id=${site}`) }).data?.today;
-  const start = mondayOf(day ?? today ?? "");
+  const start = weekStart(day, today);
   const q = useQuery({
     queryKey: ["shopping", site, "week", start],
     queryFn: () => api<ShopWeek>(`/shopping/week?site_id=${site}&start=${start}`),
-    enabled: !!(day ?? today),
+    enabled: start !== null,
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
   if (!q.data) return <p className="text-sm text-zinc-500">{t("common.loading")}</p>;
