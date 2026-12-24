@@ -131,7 +131,8 @@ case "$1" in
   # lsf without -R lists folders too ("daily/") unless --files-only (seen on the VPS 2026-12-23)
   lsf) case " $* " in *" --files-only "*) ;; *) echo "daily/" ;; esac
     for f in ${FAKE_LSF:-}; do echo "$f"; done ;;
-  copyto) mkdir -p "$(dirname "$3")" && echo "not a dump" > "$3" ;;
+  # copyto: the file in FAKE_COPY_FROM when set (a real dump), else something that is not a dump
+  copyto) mkdir -p "$(dirname "$3")" && if [ -n "${FAKE_COPY_FROM:-}" ]; then cp "$FAKE_COPY_FROM" "$3"; else echo "not a dump" > "$3"; fi ;;
 esac
 exit 0
 STUB
@@ -263,6 +264,36 @@ out=$(FAKE_SIZE=$(sz 0) r2 offsite 2>&1)
 case "$out" in *"offsite ok"*NOTICE*|*NOTICE*"offsite ok"*) bad "offsite ok line without the rclone notice: [$out]" ;;
   *"offsite ok"*) ok "offsite ok line without the rclone notice" ;; *) bad "offsite ok: [$out]" ;; esac
 
+# a manual offsite-verify records its result like the monthly check (owner, reply 493): a good restore clears
+# "Problem" and marks the month; a failed one sets "Problem". Needs Postgres for a real restore.
+if pg_isready -q 2>/dev/null; then
+  okdb=bar_pgtool_vok
+  psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $okdb" -c "CREATE DATABASE $okdb" >/dev/null
+  psql -X -q -d "$okdb" -c "
+    create table users (id int); create table products (id int); create table locations (id int);
+    create table stock_documents (id int); create table inventories (id int);
+    create table stock_movements (product_id int, location_id int, delta_base numeric);
+    create table stock_balances (product_id int, location_id int, qty_base numeric);
+    insert into users values (1);" >/dev/null
+  new_r2
+  PGDATABASE=$okdb "$PGTOOL" dump >/dev/null 2>&1
+  good=$(ls "$BACKUP_DIR"/$okdb-*.dump 2>/dev/null | tail -n 1)
+  check "verify setup: a real dump of the small database" "$([ -s "$good" ] && echo yes || echo no)" yes
+  date > "$BACKUP_DIR/.verify-failed"
+  PGDATABASE=$okdb FAKE_COPY_FROM=$good FAKE_LSF=$(basename "$good") r2 offsite-verify >/dev/null 2>&1
+  check "manual offsite-verify: a good restore succeeds" $? 0
+  check "manual offsite-verify: a good restore clears .verify-failed" "$([ -e "$BACKUP_DIR/.verify-failed" ] && echo yes || echo no)" no
+  check "manual offsite-verify: a good restore marks the month" "$(cat "$BACKUP_DIR/.verified-month" 2>/dev/null)" "$(date '+%Y%m')"
+  rm -f "$BACKUP_DIR/.verified-month"
+  PGDATABASE=$okdb FAKE_LSF=$okdb-20261224-090000.dump r2 offsite-verify >/dev/null 2>&1
+  check "manual offsite-verify: a broken download fails" $? 1
+  check "manual offsite-verify: a failed restore sets .verify-failed" "$([ -s "$BACKUP_DIR/.verify-failed" ] && echo yes || echo no)" yes
+  check "manual offsite-verify: a failed restore does not mark the month" "$([ -e "$BACKUP_DIR/.verified-month" ] && echo yes || echo no)" no
+  psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $okdb" >/dev/null
+else
+  echo "skip manual offsite-verify checks: no postgres"
+fi
+
 rm -rf "$fake"
 
 # --- failures inside functions called as `f || …` / `if x=$(f)` are not hidden (reviewer, reply 339 P1)
@@ -290,6 +321,8 @@ if pg_isready -q 2>/dev/null; then
   export R2_BUCKET=cinder-backups R2_ACCOUNT_ID= R2_ACCESS_KEY_ID= R2_SECRET_ACCESS_KEY= BACKUP_EVERY_MIN=30
   "$PGTOOL" offsite-verify >/dev/null 2>&1; rc=$?
   check "offsite-verify without keys fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+  check "offsite-verify without keys is recorded" "$([ -s "$BACKUP_DIR/.verify-failed" ] && echo yes || echo no)" yes
+  rm -f "$BACKUP_DIR/.verify-failed" # the monthly check must record its own failure
   "$PGTOOL" monthly-verify >/dev/null 2>&1
   check "failed monthly check is recorded" "$([ -s "$BACKUP_DIR/.verify-failed" ] && echo yes || echo no)" yes
   check "failed monthly check: month not marked verified" "$([ -e "$BACKUP_DIR/.verified-month" ] && echo yes || echo no)" no

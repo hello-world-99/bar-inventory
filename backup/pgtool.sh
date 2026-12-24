@@ -8,7 +8,7 @@
 #   pgtool.sh rotate            apply the retention rules now
 #   pgtool.sh offsite           copy dumps of the last 3 days that are not in the bucket yet (and the first dump of
 #                               each day into daily/), unless the bucket would grow past R2_MAX_BYTES
-#   pgtool.sh offsite-verify    download the newest dump from the bucket and `verify` it
+#   pgtool.sh offsite-verify    download the newest dump from the bucket and `verify` it; the result is recorded like the monthly check
 #   pgtool.sh health            exit 1 when backups are stale, the off-site copy is failing or stopped at the cap,
 #                               or the bucket nears the cap (healthcheck); always prints the bucket size
 #   pgtool.sh verify FILE       restore FILE into a scratch database, print row counts, drop it
@@ -313,11 +313,11 @@ write_status() { # RC OUTPUT
     { rm -f "$tmp"; return 1; }
 }
 
-# Once a month, after the first scheduled dump: restore the newest dump from the bucket into a scratch database.
-monthly_verify() {
-  [ -n "$R2_BUCKET" ] || return 0
+# Restore the newest dump from the bucket and record the result where health reads it: a good restore clears
+# "Problem" (.verify-failed) and counts as this month's check; a failed one sets it. The monthly check and a manual
+# `pgtool offsite-verify` both go through here, so a manual check after a fix clears the problem (owner, reply 493).
+verify_and_record() {
   month=$(date '+%Y%m')
-  [ "$(cat "$DIR/.verified-month" 2>/dev/null || true)" = "$month" ] && return 0
   if out=$(offsite_verify 2>&1); then
     echo "$out"
     echo "$month" > "$DIR/.verified-month"
@@ -325,8 +325,15 @@ monthly_verify() {
   else
     echo "$out"
     { date '+%Y-%m-%d %H:%M:%S %Z'; echo "$out" | tail -n 5; } > "$DIR/.verify-failed"
-    log "offsite-verify FAILED, retried with the next dump"
+    return 1
   fi
+}
+
+# Once a month, after the first scheduled dump: restore the newest dump from the bucket into a scratch database.
+monthly_verify() {
+  [ -n "$R2_BUCKET" ] || return 0
+  [ "$(cat "$DIR/.verified-month" 2>/dev/null || true)" = "$(date '+%Y%m')" ] && return 0
+  verify_and_record || log "offsite-verify FAILED, retried with the next dump"
 }
 
 daemon() {
@@ -413,7 +420,9 @@ case "$cmd" in
   list) ls -lh "$DIR"/"$DB"-*.dump 2>/dev/null || echo "no dumps in $DIR" ;;
   rotate) rotate ;;
   offsite) offsite ;;
-  offsite-verify) offsite_verify || exit 1 ;;
+  offsite-verify) # no bucket is a setup error, not a failed check: nothing is recorded
+    [ -n "$R2_BUCKET" ] || { echo "R2_BUCKET is not set" >&2; exit 2; }
+    verify_and_record || exit 1 ;;
   monthly-verify) monthly_verify ;; # what the daemon runs after a dump; for tests
   health) health ;;
   verify)
