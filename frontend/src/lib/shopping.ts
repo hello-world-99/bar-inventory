@@ -1,4 +1,5 @@
 /** Daily shopping checklist, one list of items per site without stores (owner, agent-room replies 355-358, 380): types and small pure helpers. */
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 export type ShopMarkKind = "check" | "variant" | "count";
 export type ShopMarkStatus = "buy" | "skip";
@@ -89,6 +90,44 @@ export function toggleVariant(item: Pick<ShopItem, "variants">, chosen: string[]
   if (set.has(v)) set.delete(v);
   else set.add(v);
   return item.variants.filter((x) => set.has(x));
+}
+
+/** The variants a mark has chosen: none unless it says "buy". */
+export function chosenVariants(mark: ShopMark | null): string[] {
+  return mark?.status === "buy" ? mark.variants : [];
+}
+
+/** The day's checklist with one item's mark replaced. */
+export function withMark(day: ShopDay, itemId: number, mark: ShopMark | null): ShopDay {
+  return { ...day, rows: day.rows.map((r) => (r.item.id === itemId ? { ...r, mark } : r)) };
+}
+
+/**
+ * Saving one row of the checklist (V / X / a variant / left / note): PUT a mark, or DELETE it for null.
+ * The server's answer goes into the day's cached checklist at once, before the refetch: the buttons come back
+ * as soon as the request ends, and a tap made then must start from this answer. Starting from the checklist
+ * loaded before it, a second variant tapped right after the first was sent alone and replaced the first
+ * (owner, agent-room reply 462).
+ */
+export function saveMarkOptions(
+  qc: QueryClient,
+  dayKey: QueryKey,
+  itemId: number,
+  url: string,
+  call: <T>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>,
+) {
+  return {
+    mutationFn: async (body: MarkBody | null): Promise<ShopMark | null> => {
+      if (body) return call<ShopMark>(url, { method: "PUT", body });
+      await call<void>(url, { method: "DELETE" });
+      return null;
+    },
+    onSuccess: (mark: ShopMark | null) => {
+      qc.setQueryData<ShopDay>(dayKey, (day) => day && withMark(day, itemId, mark));
+    },
+    // not awaited, as before: the buttons do not wait for the checklist to come back
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["shopping"] }),
+  };
 }
 
 /** "2.000" -> "2"; "2.500" -> "2.5". */

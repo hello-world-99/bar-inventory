@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, StickyNote } from "lucide-react";
 import { useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,9 +12,11 @@ import { useDateTime } from "@/lib/format";
 import {
   addDays,
   cellText,
+  chosenVariants,
   markBody,
   mondayOf,
   plainQty,
+  saveMarkOptions,
   toggleVariant,
   type MarkBody,
   type ShopDay,
@@ -120,8 +122,9 @@ function DayNav({ day, today, onDay, step = 1, label }: { day: string; today: st
 // ------------------------------------------------------------------ checklist
 function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string | null; onDay: (d: string | null) => void; onCatalog: (() => void) | null }) {
   const { t } = useTranslation();
+  const dayKey = ["shopping", site, "day", day ?? "today"];
   const q = useQuery({
-    queryKey: ["shopping", site, "day", day ?? "today"],
+    queryKey: dayKey,
     queryFn: () => api<ShopDay>(day ? `/shopping/days/${day}?site_id=${site}` : `/shopping/today?site_id=${site}`),
   });
   if (q.error) return <Alert>{errorMessage(q.error, t)}</Alert>;
@@ -148,7 +151,7 @@ function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string 
         <Card className="p-3">
           <ul className="divide-y divide-zinc-100">
             {d.rows.map((r) => (
-              <CheckRow key={`${r.item.id}:${r.mark?.marked_at ?? ""}`} day={d.business_date} item={r.item} mark={r.mark} />
+              <CheckRow key={`${r.item.id}:${r.mark?.marked_at ?? ""}`} dayKey={dayKey} day={d.business_date} item={r.item} mark={r.mark} />
             ))}
           </ul>
         </Card>
@@ -173,21 +176,15 @@ function Mark({ on, tone, children, ...props }: { on: boolean; tone: "green" | "
   );
 }
 
-function CheckRow({ day, item, mark }: { day: string; item: ShopItem; mark: ShopMark | null }) {
+function CheckRow({ dayKey, day, item, mark }: { dayKey: QueryKey; day: string; item: ShopItem; mark: ShopMark | null }) {
   const { t } = useTranslation();
   const fmt = useDateTime();
-  const refresh = useRefresh();
+  const qc = useQueryClient();
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(mark?.note ?? "");
   const [left, setLeft] = useState(plainQty(mark?.left_qty ?? null));
   const url = `/shopping/days/${day}/items/${item.id}`;
-  const save = useMutation({
-    mutationFn: async (body: MarkBody | null) => {
-      if (body) await api<ShopMark>(url, { method: "PUT", body });
-      else await api<void>(url, { method: "DELETE" });
-    },
-    onSettled: refresh,
-  });
+  const save = useMutation(saveMarkOptions(qc, dayKey, item.id, url, api));
   const put = (change: Partial<MarkBody>) => save.mutate(markBody(mark, change));
   const status = mark?.status ?? null;
   const badLeft = left.trim() !== "" && !/^\d+(\.\d{1,3})?$/.test(left.trim());
@@ -207,7 +204,7 @@ function CheckRow({ day, item, mark }: { day: string; item: ShopItem; mark: Shop
         <div className="flex flex-wrap items-center gap-1">
           {item.mark_kind === "variant" ? (
             item.variants.map((v) => {
-              const chosen = status === "buy" ? mark!.variants : [];
+              const chosen = chosenVariants(mark);
               return (
                 <Mark
                   key={v}
