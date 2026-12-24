@@ -130,6 +130,11 @@ export function saveMarkOptions(
   };
 }
 
+/** A name cut after each slash, where a narrow row may break it: "Coke/Sprite" -> ["Coke/", "Sprite"]. */
+export function nameParts(name: string): string[] {
+  return name.split(/(?<=\/)/);
+}
+
 /** "2.000" -> "2"; "2.500" -> "2.5". */
 export function plainQty(q: string | null): string {
   if (q === null || q === "") return "";

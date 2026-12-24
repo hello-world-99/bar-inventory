@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, StickyNote } from "lucide-react";
-import { useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from "react";
+import { Fragment, useState, type ButtonHTMLAttributes, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
@@ -15,6 +15,7 @@ import {
   chosenVariants,
   markBody,
   mondayOf,
+  nameParts,
   plainQty,
   saveMarkOptions,
   toggleVariant,
@@ -97,7 +98,7 @@ function useRefresh() {
   return () => void qc.invalidateQueries({ queryKey: ["shopping"] });
 }
 
-function DayNav({ day, today, onDay, step = 1, label }: { day: string; today: string; onDay: (d: string | null) => void; step?: number; label: string }) {
+function DayNav({ day, today, onDay, step = 1, label, extra }: { day: string; today: string; onDay: (d: string | null) => void; step?: number; label: string; extra?: ReactNode }) {
   const { t } = useTranslation();
   const fmt = useDateTime();
   const go = (d: string) => onDay(d >= today ? null : d);
@@ -115,6 +116,7 @@ function DayNav({ day, today, onDay, step = 1, label }: { day: string; today: st
           {t("shopping.today")}
         </Button>
       )}
+      {extra}
     </div>
   );
 }
@@ -134,8 +136,14 @@ function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string 
   const total = d.rows.length;
   return (
     <>
-      <DayNav day={d.business_date} today={d.today} onDay={onDay} label="" />
-      {total === 0 ? (
+      <DayNav
+        day={d.business_date}
+        today={d.today}
+        onDay={onDay}
+        label=""
+        extra={total > 0 && <span className="text-sm text-zinc-600">{t("shopping.progress", { done, total })}</span>}
+      />
+      {total === 0 && (
         <p className="mb-3 text-sm text-zinc-600">
           {t("shopping.emptySite")}{" "}
           {onCatalog && (
@@ -144,14 +152,25 @@ function Checklist({ site, day, onDay, onCatalog }: { site: number; day: string 
             </Button>
           )}
         </p>
-      ) : (
-        <p className="mb-3 text-sm text-zinc-600">{t("shopping.progress", { done, total })}</p>
       )}
       {total > 0 && (
         <Card className="p-3">
-          <ul className="divide-y divide-zinc-100">
-            {d.rows.map((r) => (
-              <CheckRow key={`${r.item.id}:${r.mark?.marked_at ?? ""}`} dayKey={dayKey} day={d.business_date} item={r.item} mark={r.mark} />
+          {/* Compact (owner, replies 461, 465): on a PC two columns, the first half of the list down the first one.
+              A grid, so a row with its note open never splits between the columns (reviewer, reply 466). */}
+          <ul
+            className="grid lg:grid-flow-col lg:grid-cols-2 lg:gap-x-10 lg:[grid-template-rows:repeat(var(--rows),auto)]"
+            style={{ "--rows": Math.ceil(total / 2) } as CSSProperties}
+          >
+            {d.rows.map((r, i) => (
+              <CheckRow
+                key={`${r.item.id}:${r.mark?.marked_at ?? ""}`}
+                // a line between rows, none above the first row of each column
+                className={cn(i > 0 && "border-t border-zinc-100", i === Math.ceil(total / 2) && "lg:border-t-0")}
+                dayKey={dayKey}
+                day={d.business_date}
+                item={r.item}
+                mark={r.mark}
+              />
             ))}
           </ul>
         </Card>
@@ -166,7 +185,7 @@ function Mark({ on, tone, children, ...props }: { on: boolean; tone: "green" | "
       type="button"
       aria-pressed={on}
       className={cn(
-        "min-h-10 min-w-10 rounded-md border px-2 text-sm font-semibold",
+        "min-h-10 min-w-10 rounded-md border px-2 text-sm font-semibold lg:min-h-8 lg:min-w-9", // 40 px for a finger, 32 px on a PC (reply 465)
         on ? (tone === "green" ? "border-green-700 bg-green-600 text-white" : "border-zinc-700 bg-zinc-700 text-white") : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100",
       )}
       {...props}
@@ -176,7 +195,7 @@ function Mark({ on, tone, children, ...props }: { on: boolean; tone: "green" | "
   );
 }
 
-function CheckRow({ dayKey, day, item, mark }: { dayKey: QueryKey; day: string; item: ShopItem; mark: ShopMark | null }) {
+function CheckRow({ className, dayKey, day, item, mark }: { className?: string; dayKey: QueryKey; day: string; item: ShopItem; mark: ShopMark | null }) {
   const { t } = useTranslation();
   const fmt = useDateTime();
   const qc = useQueryClient();
@@ -188,20 +207,31 @@ function CheckRow({ dayKey, day, item, mark }: { dayKey: QueryKey; day: string; 
   const put = (change: Partial<MarkBody>) => save.mutate(markBody(mark, change));
   const status = mark?.status ?? null;
   const badLeft = left.trim() !== "" && !/^\d+(\.\d{1,3})?$/.test(left.trim());
+  const markedBy = mark ? t("shopping.markedBy", { who: mark.marked_by, when: fmt(mark.marked_at, { timeStyle: "short" }) }) : "";
 
   return (
-    <li className="py-2">
+    <li className={cn("py-0.5", className)}>
       <div className="flex flex-wrap items-center gap-2">
-        <div className={cn("min-w-0 flex-1", !item.is_active && "text-zinc-400 line-through")}>
-          <div className="font-medium">{item.name}</div>
+        {/* who and when: under the name on a phone, where a tooltip cannot be read (reviewer, reply 466); beside it on a PC */}
+        {/* at least 7rem for the name: when the buttons do not fit beside it, they go under it instead of squeezing it */}
+        <div className={cn("min-w-28 flex-1 lg:flex lg:items-baseline lg:gap-1.5", !item.is_active && "text-zinc-400 line-through")}>
+          {/* a long name breaks after its slashes and never runs under the buttons (reply 461) */}
+          <div className="font-medium leading-tight [overflow-wrap:anywhere] lg:flex-initial">
+            {nameParts(item.name).map((part, i) => (
+              <Fragment key={i}>
+                {i > 0 && <wbr />}
+                {part}
+              </Fragment>
+            ))}
+          </div>
           {mark && (
-            <div className="text-xs text-zinc-500">
-              {t("shopping.markedBy", { who: mark.marked_by, when: fmt(mark.marked_at, { timeStyle: "short" }) })}
+            <div className="text-xs text-zinc-500 lg:min-w-0 lg:flex-1 lg:truncate" title={markedBy}>
+              {markedBy}
               {mark.bought_at && <> · <Badge tone="green">{t("shopping.boughtBy", { who: mark.bought_by })}</Badge></>}
             </div>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1">
           {item.mark_kind === "variant" ? (
             item.variants.map((v) => {
               const chosen = chosenVariants(mark);
@@ -231,7 +261,7 @@ function CheckRow({ dayKey, day, item, mark }: { dayKey: QueryKey; day: string; 
           </Mark>
           {item.mark_kind === "count" && (
             <Input
-              className={cn("w-20", badLeft && "border-red-500")}
+              className={cn("w-20 lg:min-h-8", badLeft && "border-red-500")}
               inputMode="decimal"
               placeholder={t("shopping.left")}
               aria-label={t("shopping.left")}
@@ -245,7 +275,7 @@ function CheckRow({ dayKey, day, item, mark }: { dayKey: QueryKey; day: string; 
               }}
             />
           )}
-          <Button variant="ghost" aria-label={t("shopping.note")} disabled={!mark} title={mark ? t("shopping.note") : t("shopping.markFirst")} onClick={() => setNoteOpen((o) => !o)}>
+          <Button variant="ghost" className="!px-2 lg:min-h-8" aria-label={t("shopping.note")} disabled={!mark} title={mark ? t("shopping.note") : t("shopping.markFirst")} onClick={() => setNoteOpen((o) => !o)}>
             <StickyNote size={16} className={mark?.note ? "text-amber-600" : undefined} />
           </Button>
         </div>

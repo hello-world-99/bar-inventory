@@ -6,6 +6,7 @@ import {
   chosenVariants,
   markBody,
   mondayOf,
+  nameParts,
   plainQty,
   saveMarkOptions,
   toggleVariant,
@@ -116,6 +117,12 @@ describe("shopping helpers", () => {
     await del.mutate(null);
     expect(rowMark()).toBeNull();
     off();
+  });
+
+  it("a long name breaks after its slashes only", () => {
+    expect(nameParts("Coke/Sprite/Ginger Ale/Tonic Water")).toEqual(["Coke/", "Sprite/", "Ginger Ale/", "Tonic Water"]);
+    expect(nameParts("Water")).toEqual(["Water"]);
+    expect(nameParts("T/O Sauce Containers").join("")).toBe("T/O Sauce Containers");
   });
 
   it("withMark replaces one row only", () => {
