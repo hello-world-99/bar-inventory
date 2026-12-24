@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, bar, catalog, client_errors, daily, dashboard, documents, inventories, sales, settings, shopping, users
+from app.api.v1 import auth, bar, catalog, client_errors, daily, dashboard, documents, hours, inventories, sales, settings, shopping, users
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
@@ -14,4 +14,5 @@ api_router.include_router(dashboard.router)
 api_router.include_router(sales.router)
 api_router.include_router(bar.router)
 api_router.include_router(shopping.router)
+api_router.include_router(hours.router)
 api_router.include_router(client_errors.router)

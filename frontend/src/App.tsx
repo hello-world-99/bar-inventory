@@ -17,6 +17,7 @@ import { PosItemsPage } from "./pages/sales/PosItemsPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { SalesReportPage } from "./pages/sales/SalesReportPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { HoursPage } from "./pages/hours/HoursPage";
 import { ShoppingPage } from "./pages/shopping/ShoppingPage";
 import { SitePage, ToFirstSite } from "./pages/SitePage";
 import { UsersPage } from "./pages/UsersPage";
@@ -30,9 +31,9 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function RequirePerm({ perm, children }: { perm: Permission; children: ReactNode }) {
+function RequirePerm({ perm, children }: { perm: Permission | Permission[]; children: ReactNode }) {
   const { can } = useAuth();
-  return can(perm) ? <>{children}</> : <Navigate to="/" replace />;
+  return [perm].flat().some((p) => can(p)) ? <>{children}</> : <Navigate to="/" replace />;
 }
 
 export function App() {
@@ -75,6 +76,14 @@ export function App() {
           element={
             <RequirePerm perm="shopping_fill">
               <ShoppingPage />
+            </RequirePerm>
+          }
+        />
+        <Route
+          path="hours"
+          element={
+            <RequirePerm perm={["hours_own", "hours_team"]}>
+              <HoursPage />
             </RequirePerm>
           }
         />

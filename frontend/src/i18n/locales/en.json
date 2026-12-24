@@ -23,7 +23,8 @@
     "posItems": "POS norms",
     "barMeasures": "Glasses & measures",
     "storage": "Stock",
-    "shopping": "Shopping list"
+    "shopping": "Shopping list",
+    "hours": "Work hours"
   },
   "common": {
     "save": "Save",
@@ -733,5 +734,39 @@
     "retry": "Try again",
     "reload": "Reload page",
     "home": "Back to dashboard"
+  },
+  "hours": {
+    "title": "Work hours",
+    "mine": "My hours",
+    "team": "Team",
+    "earlier": "Earlier week",
+    "later": "Later week",
+    "thisWeek": "This week",
+    "weekTotal": "Week: {{hours}}",
+    "today": "today",
+    "onlyToday": "You can add and change only today's shifts. For an earlier day, ask a manager.",
+    "notYet": "This week has not started yet.",
+    "addShift": "Add shift",
+    "editShift": "Shift",
+    "edit": "Change shift",
+    "site": "Site",
+    "allSites": "All",
+    "start": "Start",
+    "end": "End",
+    "note": "Note",
+    "length": "Length: {{hours}}",
+    "tooLong": "A shift is at most 16 hours.",
+    "nightHint": "After midnight is fine: an end before the start is the next morning. The day runs from {{start}}.",
+    "delete": "Delete",
+    "deleteSure": "Delete for sure",
+    "editedBy": "changed by {{name}}, {{when}}",
+    "addedBy": "added by {{name}}",
+    "employee": "Employee",
+    "week": "Week",
+    "total": "Total",
+    "inactive": "(inactive)",
+    "nobody": "No staff or managers yet.",
+    "noShifts": "No shifts this day.",
+    "correctedHint": "* a shift added or changed by someone else"
   }
 }

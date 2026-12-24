@@ -203,3 +203,23 @@ def test_migration_0028_drops_the_venue_name(engine):
             assert c.scalar(text("SELECT venue_name FROM settings WHERE id = 1")) == "My Bar"
     finally:
         command.upgrade(cfg, "head")
+
+
+def test_migration_0029_work_shifts_down_and_up(engine):
+    """Owner, replies 501, 507: work hours. 0029 makes work_shifts with its overlap guard; downgrade drops the table
+    (btree_gist stays: it is harmless and may serve others)."""
+    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DB_URL)
+    has_table = "SELECT count(*) FROM pg_tables WHERE tablename = 'work_shifts'"
+    try:
+        command.downgrade(cfg, "0028")
+        with engine.begin() as c:
+            assert c.scalar(text(has_table)) == 0
+        command.upgrade(cfg, "0029")
+        with engine.begin() as c:
+            assert c.scalar(text(has_table)) == 1
+            assert c.scalar(text("SELECT count(*) FROM pg_constraint WHERE conname = 'ex_work_shifts_overlap'")) == 1
+            assert c.scalar(text("SELECT count(*) FROM pg_extension WHERE extname = 'btree_gist'")) == 1
+    finally:
+        command.upgrade(cfg, "head")

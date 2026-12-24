@@ -1,5 +1,6 @@
 from app.models.bar import Measure, MeasureKind, NormLine, Premix, PremixPart
 from app.models.catalog import BaseUnit, Category, Location, LocationKind, Product, ProductLocationMin, Site, Unit
+from app.models.hours import WorkShift
 from app.models.inventory import Inventory, InventoryLine, InventoryStatus
 from app.models.sales import PosItem, PosStation, PosItemComponent, SalesImport, SalesImportLine, SalesImportStatus, SalesImportUsage
 from app.models.setting import AppSettings
@@ -51,6 +52,7 @@ __all__ = [
     "StockDocumentLine",
     "StockMovement",
     "Unit",
+    "WorkShift",
     "User",
     "WriteOffReason",
 ]

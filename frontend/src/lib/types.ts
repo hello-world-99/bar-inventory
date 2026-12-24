@@ -17,7 +17,9 @@ export type Permission =
   | "manage_users"
   | "manage_settings"
   | "shopping_fill"
-  | "manage_shopping";
+  | "manage_shopping"
+  | "hours_own"
+  | "hours_team";
 
 export interface User {
   id: number;

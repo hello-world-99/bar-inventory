@@ -17,6 +17,7 @@ import {
   Warehouse,
   X,
   type LucideIcon,
+  Clock,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,7 +36,7 @@ interface NavItem {
   to: string;
   key: string;
   icon: LucideIcon;
-  perm?: Permission;
+  perm?: Permission | Permission[]; // any of them
 }
 
 const sections: { key: string; items: NavItem[] }[] = [
@@ -58,6 +59,7 @@ const sections: { key: string; items: NavItem[] }[] = [
     key: "operations",
     items: [
       { to: "/shopping", key: "shopping", icon: ShoppingCart, perm: "shopping_fill" }, // daily shopping checklist (reply 355)
+      { to: "/hours", key: "hours", icon: Clock, perm: ["hours_own", "hours_team"] }, // work hours (owner, replies 501, 507)
       { to: "/deliveries", key: "receipts", icon: PackagePlus },
       { to: "/transfers", key: "transfers", icon: ArrowLeftRight },
       { to: "/journal", key: "journal", icon: BookOpen },
@@ -99,7 +101,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex h-16 items-center px-5 text-base font-semibold tracking-tight">{t("app.name")}</div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
         {sections.map((s) => {
-          const items = s.items.filter((i) => !i.perm || can(i.perm));
+          const items = s.items.filter((i) => !i.perm || [i.perm].flat().some((p) => can(p)));
           if (!items.length) return null;
           return (
             <div key={s.key || "main"}>
