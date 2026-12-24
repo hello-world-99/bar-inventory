@@ -476,58 +476,67 @@ function MergedLine({ row, day, dated }: { row: MergedRow; day: string | null; d
   const detail = (variants: string[], left: string | null) =>
     [variants.join(", "), left !== null ? t("shopping.leftN", { n: plainQty(left) }) : ""].filter(Boolean).join(" · ");
   return (
-    <li className="py-1.5">
-      <div className="flex items-start gap-3">
-        <Tick
-          state={state}
-          className="mt-0.5 h-5 w-5 shrink-0"
-          aria-label={row.name}
-          disabled={busy}
-          onChange={() => {
-            const next = rowTick(row);
-            void tick(next.marks, next.bought);
-          }}
-        />
-        <div className={cn("min-w-0 flex-1", state === "all" && "text-zinc-400 line-through")}>
-          <span className="font-medium">{row.name}</span>
-          {same && detail(same.variants, same.left) && <span> — {detail(same.variants, same.left)}</span>}
-          {/* the sites that ordered it, each with its own tick (owner, reply 473) */}
-          <span className="ml-1 inline-flex flex-wrap gap-1 align-middle no-underline">
-            {row.marks.map((m) => {
-              const done = m.mark.bought_at !== null;
-              const own = same ? "" : detail(m.mark.variants, m.mark.left_qty);
-              return (
-                <label
-                  key={`${m.site.id}:${m.mark.business_date}`}
-                  title={done ? t("shopping.boughtBy", { who: m.mark.bought_by }) : undefined}
-                  className={cn(
-                    "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs lg:min-h-7 lg:px-2", // the whole label is the tap target: 32 px on a phone
-                    done ? "border-green-200 bg-green-50 text-green-800 line-through" : "border-zinc-300 bg-zinc-50 text-zinc-700",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    className="h-3.5 w-3.5"
-                    checked={done}
-                    disabled={busy}
-                    aria-label={`${row.name} — ${m.site.name}`}
-                    onChange={(e) => void tick([m], e.target.checked)}
-                  />
-                  {m.site.name}
-                  {own && `: ${own}`}
-                  {dated && ` · ${dated(m.mark.business_date)}`}
-                </label>
-              );
-            })}
+    <li className="py-0.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {/* the tick and the name are one label, 40 px high: a finger hits the row, not a 20 px box (reviewer, reply 475) */}
+        <label className={cn("inline-flex min-h-10 cursor-pointer items-center gap-3", state === "all" && "text-zinc-400 line-through")}>
+          <Tick
+            state={state}
+            className="h-5 w-5 shrink-0"
+            disabled={busy}
+            onChange={() => {
+              const next = rowTick(row);
+              void tick(next.marks, next.bought);
+            }}
+          />
+          <span>
+            <span className="font-medium">{row.name}</span>
+            {same && detail(same.variants, same.left) && <span> — {detail(same.variants, same.left)}</span>}
           </span>
-          {row.marks
-            .filter((m) => m.mark.note)
-            .map((m) => (
-              <span key={`n${m.site.id}`} className="block text-sm text-amber-800 no-underline">
-                {m.site.name}: {m.mark.note}
-              </span>
-            ))}
-        </div>
+        </label>
+        {/* the sites that ordered it, each with its own tick (owner, reply 473) */}
+        {row.marks.map((m) => {
+          const done = m.mark.bought_at !== null;
+          const own = same ? "" : detail(m.mark.variants, m.mark.left_qty);
+          return (
+            <label
+              key={`${m.site.id}:${m.item.id}:${m.mark.business_date}`}
+              className={cn(
+                "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs lg:min-h-7 lg:px-2", // the whole label is the tap target: 32 px on a phone
+                done ? "border-green-200 bg-green-50 text-green-800 line-through" : "border-zinc-300 bg-zinc-50 text-zinc-700",
+              )}
+            >
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5"
+                checked={done}
+                disabled={busy}
+                aria-label={`${row.name} — ${m.site.name}`}
+                onChange={(e) => void tick([m], e.target.checked)}
+              />
+              {m.site.name}
+              {own && `: ${own}`}
+              {dated && ` · ${dated(m.mark.business_date)}`}
+            </label>
+          );
+        })}
+      </div>
+      <div className="pl-8">
+        {row.marks
+          .filter((m) => m.mark.note)
+          .map((m) => (
+            <span key={`n${m.site.id}:${m.item.id}`} className="block text-sm text-amber-800">
+              {m.site.name}: {m.mark.note}
+            </span>
+          ))}
+        {/* who bought it, as text: a tooltip cannot be opened with a finger (reviewer, reply 475) */}
+        {row.marks
+          .filter((m) => m.mark.bought_at !== null)
+          .map((m) => (
+            <span key={`b${m.site.id}:${m.item.id}`} className="block text-xs text-zinc-500">
+              {m.site.name}: {t("shopping.boughtBy", { who: m.mark.bought_by })}
+            </span>
+          ))}
       </div>
       {errors.map((e) => (
         <div key={e.site} className="text-sm text-red-700">
