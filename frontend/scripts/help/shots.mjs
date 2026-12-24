@@ -17,20 +17,20 @@ const PHONE = { width: 390, height: 780 };
 
 // name, who signs in, window, address (or a function that finds it), what to do before the picture
 const SHOTS = [
-  ["menu", "alex", PHONE, "/", async (p) => {
+  ["menu", "spongebob", PHONE, "/", async (p) => {
     await p.getByRole("button", { name: "Open menu" }).click();
     await p.locator("nav").last().evaluate((n) => (n.scrollTop = n.scrollHeight)); // down to Work hours and Help
   }],
-  ["dashboard", "sam", PC, "/"],
-  ["stock", "sam", PC, "/stock/1"],
-  ["pos", "alex", PC, "/sales"],
-  ["count", "alex", PHONE, async () => `/inventory/${(await apiGet("alex", "/inventories")).find((i) => i.status === "in_progress").id}`],
-  ["reports", "sam", PC, "/write-offs"],
-  ["shopping", "alex", PHONE, "/shopping"],
-  ["delivery", "alex", PC, "/deliveries", async (p) => p.getByRole("button", { name: "New delivery" }).click()],
-  ["reverse", "sam", PC, "/deliveries", async (p) => p.getByText("Demo Supplier").first().click()],
-  ["myHours", "alex", PHONE, "/hours"],
-  ["team", "sam", PC, "/hours?tab=team"],
+  ["dashboard", "squidward", PC, "/"],
+  ["stock", "squidward", PC, "/stock/1"],
+  ["pos", "spongebob", PC, "/sales"],
+  ["count", "spongebob", PHONE, async () => `/inventory/${(await apiGet("spongebob", "/inventories")).find((i) => i.status === "in_progress").id}`],
+  ["reports", "squidward", PC, "/write-offs"],
+  ["shopping", "spongebob", PHONE, "/shopping"],
+  ["delivery", "spongebob", PC, "/deliveries", async (p) => p.getByRole("button", { name: "New delivery" }).click()],
+  ["reverse", "squidward", PC, "/deliveries", async (p) => p.getByText("Demo Supplier").first().click()],
+  ["myHours", "spongebob", PHONE, "/hours"],
+  ["team", "squidward", PC, "/hours?tab=team"],
   ["users", "admin", PC, "/users"],
   ["settings", "admin", PC, "/settings"],
 ];

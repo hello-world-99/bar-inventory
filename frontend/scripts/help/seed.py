@@ -4,7 +4,7 @@
 
 Run against a fresh, empty install of its own (see README.md here), never against the bar's: it refuses when the
 database has anyone but the first admin, or any document. Everything goes through the API, so the rules of the app
-apply. Every name is invented: Alex Staff, Sam Manager, Jordan Staff, "House vodka"... The kitchen products and POS
+apply. Every name is invented or a cartoon's (owner, reply 549: SpongeBob, Patrick, Squidward, Mr. Krabs), "House vodka"... The kitchen products and POS
 norms that migrations 0006 and 0011 put into every install are used as they are. Standard library only.
 """
 
@@ -79,11 +79,11 @@ def main() -> None:
         sys.exit(f"Refused: this install already has data ({len(users)} users, {docs['total']} documents). Seed a fresh one only.")
 
     admin.call("PATCH", "/settings", {"timezone": "Asia/Seoul"})
-    for username, name, role in [("alex", "Alex Staff", "staff"), ("jordan", "Jordan Staff", "staff"), ("sam", "Sam Manager", "manager")]:
+    for username, name, role in [("spongebob", "SpongeBob SquarePants", "staff"), ("patrick", "Patrick Star", "staff"), ("squidward", "Squidward Tentacles", "manager")]:
         admin.call("POST", "/users", {"username": username, "full_name": name, "password": pw, "role": role})
-    admin.call("PATCH", f"/users/{users[0]['id']}", {"full_name": "Admin"})
+    admin.call("PATCH", f"/users/{users[0]['id']}", {"full_name": "Mr. Krabs"})
     ids = {u["username"]: u["id"] for u in admin.call("GET", "/users")}
-    alex, sam = admin.login("alex", pw), admin.login("sam", pw)
+    spongebob, squidward = admin.login("spongebob", pw), admin.login("squidward", pw)
 
     sites = {s["name"]: s for s in admin.call("GET", "/sites")}
     place = {(s, p["kind"]): p["id"] for s, site in sites.items() for p in site["places"]}
@@ -105,37 +105,37 @@ def main() -> None:
     kitchen = {p["sku"]: p["id"] for p in admin.call("GET", "/products?limit=100")["items"] if p["sku"].startswith("KIT-")}
 
     now = datetime.now(TZ)
-    # --- a delivery to HQ, entered by Alex
+    # --- a delivery to HQ, entered by SpongeBob
     lines = [(made["DEMO-VODKA"], 6), (made["DEMO-GIN"], 4), (made["DEMO-LAGER"], 48), (made["DEMO-TONIC"], 48), (made["DEMO-COLA"], 12),
              (made["DEMO-LIME"], 30), (made["DEMO-NAPKINS"], 5)]
-    alex.call("POST", "/receipts", {"id": str(uuid.uuid4()), "supplier": "Demo Supplier", "invoice_no": "INV-1001", "comment": "",
+    spongebob.call("POST", "/receipts", {"id": str(uuid.uuid4()), "supplier": "Demo Supplier", "invoice_no": "INV-1001", "comment": "",
                                     "lines": [{"product_id": p, "qty": q, "location_id": place[("HQ", "bar")]} for p, q in lines]})
     k_lines = [("KIT-FRIES", 10), ("KIT-WINGS", 4), ("KIT-FISH", 12), ("KIT-PHILLY-MEAT", 20), ("KIT-BURGER-MEAT", 20), ("KIT-PHILLY-BUN", 12), ("KIT-BURGER-BUN", 20)]
-    sam.call("POST", "/receipts", {"id": str(uuid.uuid4()), "supplier": "Demo Foods", "invoice_no": "F-2207",
+    squidward.call("POST", "/receipts", {"id": str(uuid.uuid4()), "supplier": "Demo Foods", "invoice_no": "F-2207",
                                    "lines": [{"product_id": kitchen[s], "qty": q, "location_id": place[("HQ", "kitchen")]} for s, q in k_lines if s in kitchen]})
     # --- HQ -> C2: product by product into the place of its kind
-    alex.call("POST", "/transfers", {"id": str(uuid.uuid4()), "from_site_id": sites["HQ"]["id"], "to_site_id": sites["C2"]["id"], "comment": "For the weekend",
+    spongebob.call("POST", "/transfers", {"id": str(uuid.uuid4()), "from_site_id": sites["HQ"]["id"], "to_site_id": sites["C2"]["id"], "comment": "For the weekend",
                                      "lines": [{"product_id": made["DEMO-VODKA"], "qty": 2}, {"product_id": made["DEMO-TONIC"], "qty": 12}]})
 
     # --- yesterday's POS day at HQ, written off (codes of the POS norms every install has; made-up quantities)
     yesterday = ((now - timedelta(hours=6)).date() - timedelta(days=1))
     rows = [["상품별 매출현황"], ["No.", "상품코드", "상품명", "수량", "실매출"],
             [1, "001783", "Fries", 6, 0], [2, "001779", "Fish & Chips", 3, 0], [3, "001542", "Half Fries", 2, 0]]
-    q = f"?id={uuid.uuid4()}&sales_date={yesterday}&site_id={sites['HQ']['id']}&file_name=pos-{yesterday}.xlsx&prepared_by=Alex"
-    imp = alex.call("POST", "/sales-imports" + q, raw=xlsx(rows), ctype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    alex.call("POST", f"/sales-imports/{imp['id']}/post", {"document_id": str(uuid.uuid4()), "acknowledge_unmapped": True, "allow_negative": True})
+    q = f"?id={uuid.uuid4()}&sales_date={yesterday}&site_id={sites['HQ']['id']}&file_name=pos-{yesterday}.xlsx&prepared_by=SpongeBob"
+    imp = spongebob.call("POST", "/sales-imports" + q, raw=xlsx(rows), ctype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    spongebob.call("POST", f"/sales-imports/{imp['id']}/post", {"document_id": str(uuid.uuid4()), "acknowledge_unmapped": True, "allow_negative": True})
 
     # --- a completed count at C2 Bar, and one in progress at HQ Bar
-    inv = alex.call("POST", "/inventories", {"location_id": place[("C2", "bar")], "comment": "Monthly count"})
+    inv = spongebob.call("POST", "/inventories", {"location_id": place[("C2", "bar")], "comment": "Monthly count"})
     for line in inv["lines"]:  # in the base unit (ml, g, pcs); a little short where there is plenty
         expected = float(line["expected_at_start_base"] or 0)
         short = float(line["unit_size"]) / 2 if line["base_unit"] != "pcs" else 1
-        alex.call("PUT", f"/inventories/{inv['id']}/lines/{line['product_id']}",
+        spongebob.call("PUT", f"/inventories/{inv['id']}/lines/{line['product_id']}",
                   {"parts": [{"qty": max(expected - (short if expected > 4 * short else 0), 0), "qty_unit": line["base_unit"]}]})
-    sam.call("POST", f"/inventories/{inv['id']}/complete", {"zero_uncounted": True})
-    inv = alex.call("POST", "/inventories", {"location_id": place[("HQ", "bar")], "comment": ""})
+    squidward.call("POST", f"/inventories/{inv['id']}/complete", {"zero_uncounted": True})
+    inv = spongebob.call("POST", "/inventories", {"location_id": place[("HQ", "bar")], "comment": ""})
     for line in inv["lines"][:3]:
-        alex.call("PUT", f"/inventories/{inv['id']}/lines/{line['product_id']}",
+        spongebob.call("PUT", f"/inventories/{inv['id']}/lines/{line['product_id']}",
                   {"parts": [{"qty": float(line["expected_at_start_base"] or 0), "qty_unit": line["base_unit"]}]})
 
     # --- the shopping list of HQ, and today's marks
@@ -143,25 +143,25 @@ def main() -> None:
     for name, kind, variants in [("Lemons", "check", []), ("Paper towels", "check", []), ("Ice bags", "count", []), ("Soda/Tonic", "variant", ["S", "T"]),
                                  ("Dish soap", "check", []), ("Straws", "check", [])]:
         items[name] = admin.call("POST", "/shopping/items", {"site_id": sites["HQ"]["id"], "name": name, "mark_kind": kind, "variants": variants})["id"]
-    today = alex.call("GET", f"/shopping/today?site_id={sites['HQ']['id']}")["today"]
+    today = spongebob.call("GET", f"/shopping/today?site_id={sites['HQ']['id']}")["today"]
     for name, body in [("Lemons", {"status": "buy"}), ("Paper towels", {"status": "skip"}), ("Ice bags", {"status": "buy", "left_qty": 2}),
                        ("Soda/Tonic", {"status": "buy", "variants": ["T"]}), ("Dish soap", {"status": "skip"})]:
-        alex.call("PUT", f"/shopping/days/{today}/items/{items[name]}", body)
+        spongebob.call("PUT", f"/shopping/days/{today}/items/{items[name]}", body)
 
-    # --- work hours: this week so far (the hours day runs from 12:00), entered by the manager, today's by Alex himself
+    # --- work hours: this week so far (the hours day runs from 12:00), entered by the manager, today's by SpongeBob
     hours_today = (now - timedelta(hours=12)).date()
     monday = hours_today - timedelta(days=hours_today.weekday())
-    plan = {"alex": ("18:00", "02:00"), "jordan": ("17:00", "23:30"), "sam": ("15:00", "23:00")}
+    plan = {"spongebob": ("18:00", "02:00"), "patrick": ("17:00", "23:30"), "squidward": ("15:00", "23:00")}
     d = monday
     while d < hours_today:
         for who, (start, end) in plan.items():
             if (d.weekday() + len(who)) % 4 == 3:
                 continue  # a day off now and then
-            site = sites["C2" if who == "jordan" and d.weekday() % 2 else "HQ"]["id"]
-            sam.call("POST", "/hours/shifts", {"user_id": ids[who], "site_id": site, "business_date": str(d), "start": start, "end": end})
+            site = sites["C2" if who == "patrick" and d.weekday() % 2 else "HQ"]["id"]
+            squidward.call("POST", "/hours/shifts", {"user_id": ids[who], "site_id": site, "business_date": str(d), "start": start, "end": end})
         d += timedelta(days=1)
     if now.hour >= 12:
-        alex.call("POST", "/hours/shifts", {"site_id": sites["HQ"]["id"], "business_date": str(hours_today), "start": "12:00", "end": f"{min(now.hour, 23):02d}:00"})
+        spongebob.call("POST", "/hours/shifts", {"site_id": sites["HQ"]["id"], "business_date": str(hours_today), "start": "12:00", "end": f"{min(now.hour, 23):02d}:00"})
     print("seeded:", base)
 
 
