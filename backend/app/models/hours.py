@@ -1,7 +1,7 @@
 """Work hours (owner, agent-room replies 501, 507): a shift is one person's work at one site, from a start to an end.
 
-Several shifts a day; one that runs past midnight belongs to the business day it started in (the day starts at
-settings.business_day_starts_at, 06:00). No breaks (owner, 507: "нет"): the hours are end - start. A person's shifts
+Several shifts a day; one that runs past midnight belongs to the hours day it started in: hours have a day of their
+own, from 12:00 (owner, reply 511), and the app's business day (settings, 06:00) is not used here. No breaks (owner, 507: "нет"): the hours are end - start. A person's shifts
 never overlap (an exclusion constraint, so two saves at once cannot both pass). Deleted shifts stay, marked, and count
 for nothing: the hours are the basis of pay, so their trace stays. Who added and who last changed a shift is kept;
 the earlier times are not (owner, 507: no edit log).

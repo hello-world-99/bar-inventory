@@ -4,8 +4,8 @@ Revision ID: 0029
 Revises: 0028
 Create Date: 2026-12-24
 
-- work_shifts: one person's shift at one site, start and end (timestamptz), its business day (the day it started in,
-  the day starting at settings.business_day_starts_at), a note. No breaks (owner, 507).
+- work_shifts: one person's shift at one site, start and end (timestamptz), its hours day (the day it started in; the
+  hours day starts at 12:00, owner, reply 511), a note. No breaks (owner, 507).
 - A person's shifts do not overlap: an exclusion constraint over tstzrange(started_at, ended_at) for the shifts not
   deleted, so two saves at the same moment cannot both pass (reviewer, 505). Needs btree_gist (for user_id WITH =);
   it is a trusted extension, the database owner creates it. Downgrade leaves the extension: other objects may use it.

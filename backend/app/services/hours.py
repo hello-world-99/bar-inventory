@@ -1,12 +1,15 @@
 """Work hours (owner, agent-room replies 501, 507; plan 504, reviewer's corrections 505).
 
-- Times come as "HH:MM" of a business day, read inside that day's window [day start, next day start) in the settings'
-  time zone: a start before the day start (06:00) is the next calendar date, and an end not after the start is the day
-  after the start. 18:00-02:30 is 8:30; on the 24th, 02:00-05:00 is the 25th 02:00-05:00 and still the 24th's shift.
+- Hours have a business day of their own, from 12:00 to 12:00 (owner, reply 511: "сделай отдельно для рабочих
+  часов"), so a night shift that ends in the morning, 22:00-06:30, is still "today" when it is entered. The rest of the
+  app keeps settings.business_day_starts_at (06:00): POS days, counts and shopping do not move (reviewer, reply 510).
+- Times come as "HH:MM" of an hours day, read inside its window [D 12:00, D+1 12:00) in the settings' time zone: a
+  start before 12:00 is the next calendar date, and an end not after the start is the day after the start.
+  18:00-02:30 is 8:30; on the 24th, 02:00-05:00 and 22:00-06:30 are both the 24th's shifts.
 - Who may do what: with hours_team (admin, manager) any shift of anyone but an admin, on any day up to a year back.
   With hours_own only (staff) one's own shifts of the current business day: the shift as it is and as it would become
   are both checked, so a staff member can neither change yesterday nor move a shift into it (owner, 507: "только
-  сегодня"). A night shift begun this business day is still today until 06:00.
+  сегодня"). A night shift begun this hours day is still today until 12:00.
 - A person's shifts never overlap: the database refuses it (ex_work_shifts_overlap), answered with 409.
 """
 
@@ -26,7 +29,9 @@ from app.services.posting import error
 MAX_LENGTH = timedelta(hours=16)
 END_SLACK = timedelta(minutes=15)  # an end a little ahead of the clock is fine; a whole night ahead is not (505)
 MAX_AGE_DAYS = 366
+ONLY_TODAY = "You can enter and change only today's shifts (the day runs until 12:00); a manager enters earlier days"
 OVERLAP = "ex_work_shifts_overlap"
+DAY_START = time(12, 0)  # the hours day (owner, reply 511); a constant: no one asked to change it in Settings
 
 
 @dataclass
@@ -40,7 +45,14 @@ class ShiftIn:
 
 
 def _settings(db: Session) -> tuple[ZoneInfo, time]:
-    return sales._day_settings(db)
+    """The settings' time zone and the start of the hours day (not the app's business day: reply 511)."""
+    return sales._day_settings(db)[0], DAY_START
+
+
+def hours_day_of(db: Session, moment: datetime) -> date:
+    tz, start = _settings(db)
+    local = moment.astimezone(tz)
+    return local.date() - timedelta(days=1) if local.time() < start else local.date()
 
 
 def resolve(tz: ZoneInfo, day_start: time, day: date, start: time, end: time) -> tuple[datetime, datetime]:
@@ -54,7 +66,8 @@ def resolve(tz: ZoneInfo, day_start: time, day: date, start: time, end: time) ->
 
 
 def today(db: Session) -> date:
-    return sales.current_business_day(db)
+    """Today's hours day: until 12:00 it is still yesterday's date."""
+    return hours_day_of(db, posting.db_now(db))
 
 
 def monday(d: date) -> date:
@@ -80,7 +93,7 @@ def _check_day(actor: User, day: date, t: date) -> None:
     if day > t:
         raise error(422, "This business day has not started yet", "future_day", today=t.isoformat())
     if not is_team(actor) and day != t:
-        raise error(403, "Only today's hours can be changed; ask a manager", "only_today", today=t.isoformat())
+        raise error(403, ONLY_TODAY, "only_today", today=t.isoformat())
     if day < t - timedelta(days=MAX_AGE_DAYS):
         raise error(422, "This day is too long ago", "too_old")
 
@@ -88,7 +101,7 @@ def _check_day(actor: User, day: date, t: date) -> None:
 def _check_times(db: Session, body: ShiftIn) -> tuple[datetime, datetime]:
     tz, day_start = _settings(db)
     s, e = resolve(tz, day_start, body.business_date, body.start, body.end)
-    if sales.business_day_of(db, s) != body.business_date:  # cannot happen in a zone without clock changes
+    if hours_day_of(db, s) != body.business_date:  # cannot happen in a zone without clock changes
         raise error(422, "The start is outside this business day", "outside_day")
     if e - s > MAX_LENGTH:
         raise error(422, "A shift is at most 16 hours", "too_long")
@@ -144,7 +157,7 @@ def _check_existing(db: Session, actor: User, shift: WorkShift, t: date) -> None
     """The shift as it is now: the actor may touch it (505, correction 3: the old version as well as the new)."""
     _check_target(db, actor, shift.user_id)
     if not is_team(actor) and shift.business_date != t:
-        raise error(403, "Only today's hours can be changed; ask a manager", "only_today", today=t.isoformat())
+        raise error(403, ONLY_TODAY, "only_today", today=t.isoformat())
 
 
 def change(db: Session, actor: User, shift_id: int, body: ShiftIn) -> WorkShift:

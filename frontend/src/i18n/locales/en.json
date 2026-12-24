@@ -744,7 +744,7 @@
     "thisWeek": "This week",
     "weekTotal": "Week: {{hours}}",
     "today": "today",
-    "onlyToday": "You can add and change only today's shifts. For an earlier day, ask a manager.",
+    "onlyToday": "You can add and change only today's shifts; a day here runs from noon to noon, so last night's shift is today until 12:00. For an earlier day, ask a manager.",
     "notYet": "This week has not started yet.",
     "addShift": "Add shift",
     "editShift": "Shift",

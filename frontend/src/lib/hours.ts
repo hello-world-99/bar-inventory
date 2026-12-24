@@ -64,14 +64,15 @@ function toMin(hhmm: string): number | null {
 }
 
 /**
- * Minutes of a shift written as HH:MM in a business day starting at `dayStart`: a start before the day start is the
+ * Minutes of a shift written as HH:MM in an hours day starting at `dayStart` (12:00, owner, reply 511; the server sends
+ * it): a start before the day start is the
  * next calendar date, an end not after the start is the day after the start (reviewer, reply 505, correction 1).
  * null when a time is missing or the shift is longer than 16 hours.
  */
-export function shiftMinutes(start: string, end: string, dayStart = "06:00"): number | null {
+export function shiftMinutes(start: string, end: string, dayStart = "12:00"): number | null {
   const s0 = toMin(start);
   const e0 = toMin(end);
-  const d = toMin(dayStart) ?? 360;
+  const d = toMin(dayStart) ?? 720;
   if (s0 === null || e0 === null) return null;
   const s = s0 < d ? s0 + 1440 : s0;
   let e = (s0 < d ? 1440 : 0) + e0;

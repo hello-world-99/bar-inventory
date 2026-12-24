@@ -6,8 +6,10 @@ describe("work hours", () => {
   it("reads HH:MM inside the business day, like the server", () => {
     expect(shiftMinutes("18:00", "02:30")).toBe(510);
     expect(shiftMinutes("02:00", "05:00")).toBe(180); // after midnight: still that business day
-    expect(shiftMinutes("05:00", "07:00")).toBe(120); // across 06:00
-    expect(shiftMinutes("09:00", "17:00")).toBe(480);
+    expect(shiftMinutes("22:00", "06:30")).toBe(510); // ends in the morning (reply 511)
+    expect(shiftMinutes("11:00", "13:00")).toBe(120); // across 12:00
+    expect(shiftMinutes("05:00", "07:00", "06:00")).toBe(120); // with another day start
+    expect(shiftMinutes("12:00", "17:00")).toBe(300);
     expect(shiftMinutes("10:00", "03:00")).toBeNull(); // 17 hours
     expect(shiftMinutes("18:00", "")).toBeNull();
     expect(shiftMinutes("18:00", "18:00")).toBeNull(); // the same time: a whole day, more than 16 hours

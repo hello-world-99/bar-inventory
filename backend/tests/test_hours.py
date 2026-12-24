@@ -14,7 +14,7 @@ from tests.conftest import auth_headers, make_user
 
 P = "/api/v1/hours"
 SEOUL = ZoneInfo("Asia/Seoul")
-DAY = date(2026, 12, 24)  # a Thursday; its business day runs 24th 06:00 - 25th 06:00 Seoul time
+DAY = date(2026, 12, 24)  # a Thursday; its hours day runs 24th 12:00 - 25th 12:00 Seoul time (owner, reply 511)
 SITE: dict[str, int] = {}
 
 
@@ -24,7 +24,7 @@ def bar(db, monkeypatch):
     SITE["hq"] = db.scalar(text("INSERT INTO sites (name) VALUES ('HQ') RETURNING id"))
     SITE["c2"] = db.scalar(text("INSERT INTO sites (name) VALUES ('C2') RETURNING id"))
     db.commit()
-    clock(monkeypatch, datetime(2026, 12, 25, 3, 0, tzinfo=SEOUL))  # 3 at night: still the 24th's business day
+    clock(monkeypatch, datetime(2026, 12, 25, 3, 0, tzinfo=SEOUL))  # 3 at night: still the 24th's hours day
 
 
 def clock(monkeypatch, moment: datetime) -> None:
@@ -46,30 +46,47 @@ def ok(r) -> dict:
 
 
 # ----------------------------------------------------------------- times
-def test_hhmm_is_read_inside_the_business_day_window():
-    """Reviewer, 505, correction 1: a start before 06:00 is the next calendar date; an end not after the start, the
-    day after the start."""
-    six = time(6, 0)
+def test_hhmm_is_read_inside_the_hours_day_window():
+    """Reviewer, 505, correction 1, with the hours day of reply 511 (12:00): a start before 12:00 is the next calendar
+    date; an end not after the start, the day after the start."""
+    six = hours.DAY_START
+    assert six == time(12, 0)
     s, e = hours.resolve(SEOUL, six, DAY, time(18, 0), time(2, 30))
     assert (s, e) == (datetime(2026, 12, 24, 18, 0, tzinfo=SEOUL), datetime(2026, 12, 25, 2, 30, tzinfo=SEOUL))
     assert (e - s).total_seconds() / 60 == 510  # 8:30, no breaks (owner, 507)
     s, e = hours.resolve(SEOUL, six, DAY, time(2, 0), time(5, 0))
     assert (s, e) == (datetime(2026, 12, 25, 2, 0, tzinfo=SEOUL), datetime(2026, 12, 25, 5, 0, tzinfo=SEOUL))
-    s, e = hours.resolve(SEOUL, six, DAY, time(5, 0), time(7, 0))  # across 06:00: still the 24th's shift
-    assert (s, e) == (datetime(2026, 12, 25, 5, 0, tzinfo=SEOUL), datetime(2026, 12, 25, 7, 0, tzinfo=SEOUL))
-    s, e = hours.resolve(SEOUL, six, DAY, time(9, 0), time(17, 0))
-    assert (s, e) == (datetime(2026, 12, 24, 9, 0, tzinfo=SEOUL), datetime(2026, 12, 24, 17, 0, tzinfo=SEOUL))
+    s, e = hours.resolve(SEOUL, six, DAY, time(22, 0), time(6, 30))  # ends in the morning: the 24th's shift
+    assert (s, e) == (datetime(2026, 12, 24, 22, 0, tzinfo=SEOUL), datetime(2026, 12, 25, 6, 30, tzinfo=SEOUL))
+    s, e = hours.resolve(SEOUL, six, DAY, time(11, 0), time(13, 0))  # across 12:00: still the 24th's shift
+    assert (s, e) == (datetime(2026, 12, 25, 11, 0, tzinfo=SEOUL), datetime(2026, 12, 25, 13, 0, tzinfo=SEOUL))
+    s, e = hours.resolve(SEOUL, six, DAY, time(12, 0), time(17, 0))
+    assert (s, e) == (datetime(2026, 12, 24, 12, 0, tzinfo=SEOUL), datetime(2026, 12, 24, 17, 0, tzinfo=SEOUL))
 
 
 def test_staff_closes_tonights_shift_before_six(client, staff_h, staff):
-    """Owner, 507 (via the manager): a night shift begun this business day is still "today" until 06:00."""
+    """Owner, 507 (via the manager): a night shift begun this hours day is still "today" in the night."""
     j = ok(shift(client, staff_h))
     assert (j["business_date"], j["start"], j["end"], j["minutes"]) == ("2026-12-24", "18:00", "02:30", 510)
     assert j["user_id"] == staff.id and j["can_edit"] and not j["by_other"]
     mine = ok(client.get(f"{P}/me", headers=staff_h))
     assert mine["today"] == "2026-12-24" and mine["week"] == "2026-12-21" and len(mine["days"]) == 7
-    assert mine["day_starts_at"] == "06:00"
+    assert mine["day_starts_at"] == "12:00"
     assert [s["minutes"] for s in mine["shifts"]] == [510] and mine["last_site_id"] == SITE["hq"]
+
+
+def test_a_night_shift_ending_in_the_morning_is_entered_by_staff(client, db, staff_h, monkeypatch):
+    """Owner, reply 511 (reviewer, 508): 22:00-06:30 entered at 06:35 is today's, as the hours day runs to 12:00; the
+    app's own business day (06:00) is not moved (reviewer, 510)."""
+    clock(monkeypatch, datetime(2026, 12, 25, 6, 35, tzinfo=SEOUL))
+    j = ok(shift(client, staff_h, "22:00", "06:30"))
+    assert (j["business_date"], j["minutes"], j["can_edit"]) == ("2026-12-24", 510, True)
+    assert db.scalar(text("SELECT business_day_starts_at::text FROM settings")) == "06:00:00"
+    clock(monkeypatch, datetime(2026, 12, 25, 12, 5, tzinfo=SEOUL))
+    r = client.put(f"{P}/shifts/{j['id']}", json={"site_id": SITE["hq"], "business_date": "2026-12-24",
+                                                    "start": "22:00", "end": "06:00"}, headers=staff_h)
+    assert r.status_code == 403 and code(r) == "only_today" and "manager" in r.json()["detail"]["message"]
+    assert ok(client.get(f"{P}/me", headers=staff_h))["today"] == "2026-12-25"
 
 
 def test_a_shift_is_not_entered_ahead(client, staff_h, manager_h, monkeypatch):
@@ -102,8 +119,8 @@ def test_staff_changes_only_todays_own_shifts(client, db, staff_h, staff, manage
     j = ok(client.put(f"{P}/shifts/{mine['id']}", json={**body, "business_date": DAY.isoformat()}, headers=staff_h))
     assert (j["start"], j["end"], j["minutes"], j["by_other"]) == ("18:00", "22:00", 240, False)
     assert client.delete(f"{P}/shifts/{mine['id']}", headers=staff_h).status_code == 204
-    # the next business day (after 06:00) the shift of the 24th is "yesterday"
-    clock(monkeypatch, datetime(2026, 12, 25, 7, 0, tzinfo=SEOUL))
+    # the next hours day (after 12:00) the shift of the 24th is "yesterday"
+    clock(monkeypatch, datetime(2026, 12, 25, 12, 5, tzinfo=SEOUL))
     late = ok(shift(client, manager_h, "18:00", "23:00", user_id=staff.id))
     assert code(client.delete(f"{P}/shifts/{late['id']}", headers=staff_h)) == "only_today"
     assert not ok(client.get(f"{P}/me", params={"week": "2026-12-24"}, headers=staff_h))["shifts"][0]["can_edit"]

@@ -16,7 +16,7 @@ import { Segmented } from "../SitePage";
 
 /**
  * Work hours (owner, agent-room replies 501, 507). "My hours": one's own shifts, start and end, a site each; staff
- * change only today's (a night shift is today until 06:00). "Team" (admin, manager): everyone but the admin, hours by
+ * change only today's (the hours day runs from 12:00, so a night shift is today until noon: reply 511). "Team" (admin, manager): everyone but the admin, hours by
  * day and the week's total. No breaks, no money: hours only.
  */
 type Tab = "mine" | "team";
