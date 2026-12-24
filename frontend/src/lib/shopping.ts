@@ -74,6 +74,16 @@ export function mondayOf(iso: string): string {
 }
 
 /**
+ * The day from the address (?day=) when it is a real date written as YYYY-MM-DD, else null (today). A spoiled link,
+ * "2026-13-40" or "abc", used to reach the date arithmetic and bring History down (reviewer, reply 485; owner, 493).
+ */
+export function validDay(raw: string | null): string | null {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const d = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === raw ? raw : null;
+}
+
+/**
  * The Monday of the week History shows: of the chosen day, else of today; null while neither is known. Today comes
  * from a request of its own, and History opened before it came back (straight from To buy, All, or on another site)
  * took the Monday of "" and the page fell over with "Invalid time value" (owner, agent-room reply 481).

@@ -19,6 +19,7 @@ import {
   plainQty,
   saveMarkOptions,
   toggleVariant,
+  validDay,
   weekStart,
   withMark,
   type MarkBody,
@@ -56,6 +57,15 @@ describe("shopping helpers", () => {
     expect(weekStart(null, undefined)).toBeNull();
     expect(weekStart(null, "2026-12-24")).toBe("2026-12-21");
     expect(weekStart("2026-12-16", "2026-12-24")).toBe("2026-12-14");
+  });
+
+  // Reviewer, reply 485; owner, reply 493: a spoiled ?day= brought History down.
+  it("a day from the address: only a real YYYY-MM-DD date, anything else is today (null)", () => {
+    expect(() => weekStart("abc", "2026-12-24")).toThrow(); // what a spoiled ?day= used to reach
+    expect(validDay("2026-12-24")).toBe("2026-12-24");
+    expect(validDay("2028-02-29")).toBe("2028-02-29");
+    for (const bad of [null, "", "abc", "2026-13-01", "2026-02-30", "2026-12-24x", "24-12-2026", "2026-1-5"]) expect(validDay(bad)).toBeNull();
+    expect(weekStart(validDay("abc"), "2026-12-24")).toBe("2026-12-21");
   });
 
   it("variants: toggled in the item's order", () => {

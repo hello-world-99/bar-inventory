@@ -25,6 +25,7 @@ import {
   saveMarkOptions,
   tickBought,
   toggleVariant,
+  validDay,
   weekStart,
   type MarkBody,
   type MergedRow,
@@ -55,7 +56,7 @@ export function ShoppingPage() {
   const editor = can("manage_shopping");
   const raw = params.get("tab");
   const tab: Tab = raw === "list" || raw === "week" || (raw === "catalog" && editor) ? raw : "check";
-  const day = params.get("day");
+  const day = validDay(params.get("day")); // a spoiled ?day= is today, not a crash (reply 493)
   const sites = useSites().data; // active sites only (GET /sites): the default is the first active one (reply 360, M3)
   const siteId = sites?.find((x) => String(x.id) === params.get("site"))?.id ?? sites?.[0]?.id ?? null;
   // To buy opens on every site at once, "All"; one site is a choice of its own, kept apart from the other tabs' (owner, reply 473)
